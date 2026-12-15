@@ -18,6 +18,8 @@ CREATE INDEX organization_nm IF NOT EXISTS FOR (n:Organization) ON (n.org_name);
 //                    type_id   → (Heritage)-[:OF_TYPE]->(HeritageType)
 //                    org_id    → (Heritage)-[:MANAGED_BY]->(Organization)
 //                    era_id    → (Heritage)-[:FROM_ERA]->(Era)            (비어 있으면 관계 없음)
+// heritage_owner.csv → (Heritage)-[:OWNED_BY]->(Organization)            (소유자. 관리기관과 같은 이름이면 같은 노드)
+// heritages.csv      latitude·longitude → 적재할 때 h.location = point({latitude: r.latitude, longitude: r.longitude}) 도 만든다(없으면 만들지 않음)
 // heritage_site.csv  → (Heritage)-[:PART_OF_SITE {rule}]->(Site)
 // heritage_person.csv→ (Heritage)-[:MENTIONS_PERSON {role_est, in_name, evidence}]->(Person)
 // heritage_ref.csv   → (Heritage)-[:MENTIONS_HERITAGE]->(Heritage)

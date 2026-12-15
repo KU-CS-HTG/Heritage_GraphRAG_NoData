@@ -31,8 +31,8 @@ CQ(역량 질문) 정의  →  전처리(CSV)  →  온톨로지(스키마)  →
 ```
 Heritage_GraphRAG/
 ├── _data/                          # 수업 제공 데이터 — ⚠️ 저장소에 없음(.gitignore). 각자 로컬에 직접 둔다
-├── heritage_preprocess.py          # 전처리: raw JSON → CSV 12종
-├── heritage_ontology.ttl           # 온톨로지 (클래스 8 · 객체속성 8 · 데이터속성 20)
+├── heritage_preprocess.py          # 전처리: raw JSON → CSV 13종
+├── heritage_ontology.ttl           # 온톨로지 (클래스 8 · 객체속성 9 · 데이터속성 22)
 ├── heritage_schema.cypher          # 제약·인덱스·CSV→관계 매핑·CQ1~5 Cypher
 ├── heritage_schema_check.py        # 온톨로지 검증 (coverage·매핑·CSV 열 일치)
 ├── kg_helpers.py                   # 수업 제공 헬퍼 (수정 없이 사용)
@@ -69,7 +69,7 @@ Heritage_GraphRAG/
 
 ### 4-1. 전처리 — `heritage_preprocess.py`
 
-`heritage_raw.json` → 그래프 적재용 CSV 12종을 만듭니다. **규칙 기반**이며 LLM을 쓰지 않습니다(재현 가능).
+`heritage_raw.json` → 그래프 적재용 CSV 13종을 만듭니다. **규칙 기반**이며 LLM을 쓰지 않습니다(재현 가능).
 
 ```bash
 python heritage_preprocess.py _data/heritage_raw.json out          # 기본 (시대 연대 추정 포함)
@@ -86,6 +86,7 @@ python heritage_preprocess.py _data/heritage_raw.json out --no-infer-era   # 연
 | `sites` | 사찰·고분 등 장소(사지/사/총) | 29 |
 | `persons` / `events` | 인물 / 사건 (사전 기반) | 72 / 3 |
 | `heritage_site` | 유산 ↔ 장소 | 77 |
+| `heritage_owner` | 유산 ↔ 소유자(관리기관과 같은 Organization 노드) | 확인 필요(전처리 재실행 후 기록) |
 | `heritage_person` | 유산 ↔ 인물 언급 (역할 추정 포함) | 306 |
 | `heritage_event` | 유산 ↔ 사건 (같은 문장에 인물·사건 동시 등장, 역할 추정 포함) | 확인 필요(전처리 재실행 후 기록) |
 | `heritage_ref` | 유산 ↔ 유산 언급 | 36 |
@@ -111,7 +112,7 @@ python heritage_preprocess.py _data/heritage_raw.json out --no-infer-era   # 연
 | Person | 인물 | `Person` |
 | Event | 사건 (임진왜란·정유재란 등) | `Event` |
 
-**관계 8개**: `HAS_DESIGNATION`, `OF_TYPE`, `MANAGED_BY`, `FROM_ERA`, `PART_OF_SITE`, `MENTIONS_PERSON`,
+**관계 9개**: `HAS_DESIGNATION`, `OF_TYPE`, `MANAGED_BY`, `OWNED_BY`, `FROM_ERA`, `PART_OF_SITE`, `MENTIONS_PERSON`,
 `MENTIONS_HERITAGE`, `RELATED_EVENT`
 
 #### 팀이 합의한 핵심 설계 결정

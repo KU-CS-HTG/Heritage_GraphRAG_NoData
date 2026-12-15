@@ -5,7 +5,7 @@
 
 | 파일 | 내용 |
 |---|---|
-| `heritage_ontology.ttl` | 클래스 8개, 관계 8개, 값 20개를 적은 온톨로지(Chunk·Activity 제외) |
+| `heritage_ontology.ttl` | 클래스 8개, 관계 9개, 값 22개를 적은 온톨로지(Chunk·Activity 제외) |
 | `heritage_schema.cypher` | 고유 제약, 인덱스, CSV → 관계 대응표, CQ 5개의 Cypher 질의 |
 | `heritage_schema_check.py` | `kg_helpers.py`로 coverage, 매핑, CSV 칸 이름 일치를 점검 |
 | `11_경주문화유산_스키마설계.ipynb` | 강의 노트북 11 방식의 설계 노트북(실행 결과 포함). 시대 롤백용 셀 3개가 `⚠️ 롤백 대상`으로 따로 있음 |
@@ -59,6 +59,7 @@
 (Heritage)-[:HAS_DESIGNATION]->(Designation)
 (Heritage)-[:OF_TYPE]->(HeritageType)
 (Heritage)-[:MANAGED_BY]->(Organization)
+(Heritage)-[:OWNED_BY]->(Organization)               // 소유자. 관리기관과 같은 이름이면 같은 노드
 (Heritage)-[:FROM_ERA]->(Era)                         // 시대를 못 정한 유산은 관계 없음(114건)
 (Heritage)-[:PART_OF_SITE {rule}]->(Site)              // 출토지·사찰 (77건)
 (Heritage)-[:MENTIONS_PERSON {role_est, in_name, evidence}]->(Person)
@@ -69,7 +70,7 @@
 
 | 클래스 | 키 | 값 |
 |---|---|---|
-| Heritage | `heritage_id`(원본 `id`) | `no`, `name`, `overview`, `era_raw`, `era_basis` |
+| Heritage | `heritage_id`(원본 `id`) | `no`, `name`, `overview`, `era_raw`, `era_basis`, `latitude`, `longitude` |
 | Designation | `kind_name` | — |
 | HeritageType | `type_id` | `type_name`, `gcode_name` |
 | Organization | `org_id` | `org_name` |
@@ -78,7 +79,9 @@
 | Person | `person_id` | `person_name` |
 | Event | `event_id` | `event_name` |
 
-**빼는 것**: 한자 명칭, 시도·시군구, 좌표, 소재지, 수량, 지정일, 소유자, 이미지, 분류 3단. 5개 질문 어디에도 쓰이지 않습니다. 팀이 앞서 정한 노드 중 Material, Place, ObjectType의 세부 등도 이번 질문에는 쓰이지 않아 넣지 않았습니다.
+**공통 질문을 위해 더한 것**: 소유자(`OWNED_BY`, 관리기관과 같은 `Organization` 노드로 합침 — C02 "불국사가 소유하거나 관리하는 국보"), 좌표(`Heritage.latitude`·`longitude` — C03 "직선거리 500m").
+
+**빼는 것**: 한자 명칭, 시도·시군구, 소재지, 수량, 지정일, 이미지, 분류 3단. 5개 질문 어디에도 쓰이지 않습니다. 팀이 앞서 정한 노드 중 Material, Place, ObjectType의 세부 등도 이번 질문에는 쓰이지 않아 넣지 않았습니다.
 
 ## 4. CQ가 데이터로 답이 나오는지 (전처리 CSV로 세어 본 기준값)
 

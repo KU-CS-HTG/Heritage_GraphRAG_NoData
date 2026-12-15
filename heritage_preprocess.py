@@ -12,8 +12,10 @@
   CQ5 선덕여왕 특별전: 재위기의 사건·업적 유산을 고르고, 각 유산이 선덕여왕과 어떻게 이어지는지 설명
         → 인물-유산 역할(건립·창건 / 사건 / 유언 / 능묘 / 기록·문화 / 언급) · 근거 문장
 
-뺀 것: 한자 명칭(ccbaMnm2) · 시도/시군구 · 좌표 · 소재지 · 수량 · 지정일 · 등록일시 · 지정 해제 · 이미지 · 소유자 ·
-  분류 3단(mcodeName) — 위 CQ 어디에도 쓰이지 않는다(지도·동선 질문을 더하면 좌표·소재지를 다시 넣는다).
+공통 질문(C02 소유·관리, C03 직선거리 500m)을 위해 더한 것: 소유자(ccbaPoss → 관리기관과 같은 Organization, OWNED_BY) ·
+  좌표(longitude·latitude → Heritage.longitude·latitude).
+뺀 것: 한자 명칭(ccbaMnm2) · 시도/시군구 · 소재지 · 수량 · 지정일 · 등록일시 · 지정 해제 · 이미지 ·
+  분류 3단(mcodeName) — 위 질문 어디에도 쓰이지 않는다.
 '추정'이 붙은 칸(_est)·표(heritage_person · heritage_event · heritage_site …)은 규칙으로 뽑은 값이라 틀릴 수 있다.
 인물·사건은 사전(PERSONS · EVENTS)에 적은 것만 찾는다 — 사전에 없는 인물은 노드가 되지 않는다.
 
@@ -56,6 +58,15 @@ def raw_strip(s) -> str | None:
 def to_rows(df: pd.DataFrame) -> list[dict]:            # 08 셀 46 그대로
     clean_df = df.astype(object).where(df.notna(), None)
     return clean_df.to_dict("records")
+
+
+def to_coord(v) -> float | None:
+    """위·경도 문자열 → 실수. 비었거나 0이거나 숫자가 아니면 None."""
+    try:
+        f = float(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return f if f else None
 
 
 def squash(s: str) -> str:
@@ -280,7 +291,7 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
     orgs: dict[str, dict] = {}
     sites: dict[str, dict] = {}
     heritages = []
-    h_site, h_person, h_event, h_ref = [], [], [], []
+    h_site, h_person, h_event, h_ref, h_owner = [], [], [], [], []
 
     for rec in raw:
         hid = rec["id"]                                  # 청크·임베딩의 heritage_id와 같은 값 — 벡터 검색과 그대로 잇는다
@@ -297,6 +308,10 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
 
         admin = clean(rec["ccbaAdmin"])
         orgs.setdefault(admin, {"org_id": f"O{len(orgs) + 1:03d}", "org_name": admin})
+        owner = clean(rec.get("ccbaPoss"))               # 소유자 — 관리기관과 같은 이름이면 같은 Organization 노드
+        if owner:
+            orgs.setdefault(owner, {"org_id": f"O{len(orgs) + 1:03d}", "org_name": owner})
+            h_owner.append({"heritage_id": hid, "org_id": orgs[owner]["org_id"]})
 
         era_raw = raw_strip(rec.get("ccceName"))         # CQ3 — 원문은 한 글자도 고치지 않고 값으로 둔다
         era_name, era_basis = era_of(str(rec["no"]), era_raw, infer_era)
@@ -304,7 +319,8 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
         heritages.append({"heritage_id": hid, "no": rec["no"], "name": name, "kind_name": kind,
                           "type_id": types[tkey]["type_id"],
                           "org_id": orgs[admin]["org_id"], "era_id": ERA_ID[era_name] if era_name else None,
-                          "era_raw": era_raw, "era_basis": era_basis, "overview": text})
+                          "era_raw": era_raw, "era_basis": era_basis, "overview": text,
+                          "latitude": to_coord(rec.get("latitude")), "longitude": to_coord(rec.get("longitude"))})
 
         # 유적 — 이름 → 본문 순
         found = [(k, "이름") for k, _ in sites_from_name(name)] or [(k, "본문 출토") for k in sites_from_text(text)]
@@ -346,6 +362,7 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
         "persons": pd.DataFrame(persons),
         "events": pd.DataFrame(events),
         "heritage_site": pd.DataFrame(h_site),
+        "heritage_owner": pd.DataFrame(h_owner),
         "heritage_person": pd.DataFrame(h_person),
         "heritage_event": pd.DataFrame(h_event),
         "heritage_ref": pd.DataFrame(h_ref),
