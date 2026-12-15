@@ -1,6 +1,7 @@
 // 경주 문화유산 스키마 v1 초안(클래스 8개) — heritage_ontology.ttl 기준 (역량 질문 5개)
-// 아래 제약·인덱스와 CQ 질의는 Neo4j에서 아직 돌려 보지 않았다. 적재 뒤 CQ 질의 결과를 heritage_preprocess.py 점검 출력과 맞춰 본다.
-CREATE CONSTRAINT heritage_key     IF NOT EXISTS FOR (n:Heritage)     REQUIRE n.heritage_id IS UNIQUE;
+// 실제 적재는 heritage_load.py가 한다(모든 노드에 MP 라벨, 제약·인덱스 이름은 mp_ 로 시작, Heritage의 키는 id = 원본 id). 이 파일은 설계 기록이며,
+// 아래 제약·인덱스와 CQ 질의는 Neo4j에서 아직 돌려 보지 않았다. CQ 질의는 우리 노드만 잡도록 라벨에 :MP를 붙여 쓴다(4단계에서 맞춘다). 적재 뒤 CQ 질의 결과를 heritage_preprocess.py 점검 출력과 맞춰 본다.
+CREATE CONSTRAINT heritage_key     IF NOT EXISTS FOR (n:Heritage)     REQUIRE n.id IS UNIQUE;
 CREATE CONSTRAINT designation_key  IF NOT EXISTS FOR (n:Designation)  REQUIRE n.kind_name IS UNIQUE;
 CREATE CONSTRAINT type_key         IF NOT EXISTS FOR (n:HeritageType) REQUIRE n.type_id IS UNIQUE;
 CREATE CONSTRAINT organization_key IF NOT EXISTS FOR (n:Organization) REQUIRE n.org_id IS UNIQUE;
@@ -64,8 +65,8 @@ MATCH (h:Heritage)-[m:MENTIONS_PERSON]->(:Person {person_name:'선덕여왕'})
 RETURN h.no AS no, h.name AS name, m.role_est AS role, m.evidence AS evidence ORDER BY toInteger(h.no);
 
 // ── GraphRAG 연결 예: 벡터 검색은 그래프 밖(heritage_emb.npy 내적, k=4)에서 하고, 나온 청크의 heritage_id로 이 그래프를 조회한다
-// $ids = 검색된 청크들의 heritage_id 목록
-MATCH (h:Heritage) WHERE h.heritage_id IN $ids
+// $ids = 검색된 청크들의 heritage_id 목록 (그래프에서는 Heritage.id 라는 이름으로 들어 있다)
+MATCH (h:Heritage) WHERE h.id IN $ids
 OPTIONAL MATCH (h)-[m:MENTIONS_PERSON]->(p:Person)
 OPTIONAL MATCH (h)-[:HAS_DESIGNATION]->(d:Designation)
 RETURN h.no AS no, h.name AS name, d.kind_name AS designation, collect(DISTINCT p.person_name + '(' + m.role_est + ')') AS persons;

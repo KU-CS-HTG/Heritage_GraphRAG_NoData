@@ -35,6 +35,7 @@ Heritage_GraphRAG/
 ├── heritage_ontology.ttl           # 온톨로지 (클래스 8 · 객체속성 9 · 데이터속성 24)
 ├── heritage_schema.cypher          # 제약·인덱스·CSV→관계 매핑·CQ1~5 Cypher
 ├── heritage_schema_check.py        # 온톨로지 검증 (coverage·매핑·CSV 열 일치)
+├── heritage_load.py                # 전처리 CSV → Neo4j 적재 (MP 라벨, 유산 키 id, 적재 후 수 대조)
 ├── heritage_baseline.py            # 공통 질문 C01~C05 기준값 계산 (out/*.csv 기준)
 ├── kg_helpers.py                   # 수업 제공 헬퍼 (수정 없이 사용)
 ├── 11_경주문화유산_스키마설계.ipynb    # 스키마 설계 과정 노트북 (실행 결과 포함)
