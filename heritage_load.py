@@ -85,6 +85,25 @@ def expected_counts(folder: Path) -> dict[str, int]:
     return exp
 
 
+def load_env() -> None:
+    """현재 폴더(또는 위 폴더)의 .env를 읽어 환경변수에 넣는다. python-dotenv가 있으면 그걸 쓰고, 없으면 KEY=VALUE 줄만 직접 읽는다."""
+    try:
+        from dotenv import find_dotenv, load_dotenv
+        load_dotenv(find_dotenv(usecwd=True))
+        return
+    except ImportError:
+        pass
+    for d in [Path.cwd(), *Path.cwd().parents]:
+        env = d / ".env"
+        if env.is_file():
+            for line in env.read_text(encoding="utf-8-sig").splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+            return
+
+
 def main(folder: str, reset: bool, dry: bool) -> None:
     f = Path(folder)
     exp = expected_counts(f)
@@ -94,9 +113,11 @@ def main(folder: str, reset: bool, dry: bool) -> None:
             print(f"  {k:<22}{v:>6}")
         return
 
-    from dotenv import find_dotenv, load_dotenv
-    from neo4j import GraphDatabase
-    load_dotenv(find_dotenv(usecwd=True))
+    try:
+        from neo4j import GraphDatabase
+    except ImportError:
+        sys.exit("neo4j 패키지가 없습니다 → pip install neo4j")
+    load_env()
     pw = os.environ.get("NEO4J_PASSWORD")
     if not pw:
         sys.exit("NEO4J_PASSWORD가 없습니다(.env 확인)")
