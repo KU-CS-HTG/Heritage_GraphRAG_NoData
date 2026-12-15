@@ -2,9 +2,10 @@
   EXPAND_CYPHER  (노트북 5-2)  벡터가 찾은 유산 id에서 우리 그래프로 넓히는 질의
   SCHEMA_NOTES   (노트북 5-3)  Text2Cypher에 주는 보충 설명 — 스키마만 보고는 알 수 없는 값의 뜻·규칙
   EXAMPLES       (노트북 5-3)  Text2Cypher 예문(질문, Cypher) 3개 이하
+  OUR_CQ         (노트북 1-1)  우리 조 역량 질문 5개와 기대 답(README 3장의 질문·기준값과 같다)
 
 노트북에서 쓰는 법: 5-2·5-3 셀의 정의를 지우고 아래 한 줄로 바꾼다(노트북을 이 폴더에서 실행할 때).
-    from heritage_graphrag_config import EXPAND_CYPHER, SCHEMA_NOTES, EXAMPLES
+    from heritage_graphrag_config import EXPAND_CYPHER, SCHEMA_NOTES, EXAMPLES, OUR_CQ
 노트북이 다른 폴더에 있으면 이 파일의 세 값을 각 셀에 복사해 붙여도 같다.
 
 규칙(스타터): 예문은 공통 질문·우리 역량 질문과 다른 질문으로 3개까지 — 정답을 미리 알려 주는 셈이라서.
@@ -67,4 +68,25 @@ RETURN DISTINCT h.name AS 유산, round(point.distance(h.location, c.location)) 
 WITH e, count(h) AS n ORDER BY n ASC LIMIT 1
 MATCH (x:Heritage:MP)-[:FROM_ERA]->(e)
 RETURN e.era_name AS 시대, n AS 시대유산수, x.name AS 유산 ORDER BY 유산 LIMIT 50"""),
+]
+
+
+# ── 1-1 우리 조 역량 질문 5개 — 숨은 질문을 받은 뒤에는 고치지 않는다 ─────────────
+# expect: 답을 어디서 찾을지 + 기준값(금요일 '우리 판정'의 기준). 질문 문장은 README 3장과 같다.
+OUR_CQ = [
+    {"id": "Q01",
+     "question": "임진왜란·정유재란 때 경주에서 의병으로 활동한 인물을 조명하는 특별전을 연다. 관련된 경주의 유산은 무엇이고 모두 몇 건인가?",
+     "expect": "Heritage -RELATED_EVENT{role_est:의병}→ Event(임진왜란·정유재란), 인물은 MENTIONS_PERSON{role_est:의병}. 8건: 4836, 7738, 7743, 7755, 10727, 13819, 13939, 14045"},
+    {"id": "Q02",
+     "question": "천마총·금관총 출토 유물 중 국립경주박물관이 관리하는 유산은 무엇이며, 출토지별·유형별로 몇 건인가?",
+     "expect": "Site(천마총·금관총) ← PART_OF_SITE ← Heritage → MANAGED_BY 국립경주박물관, OF_TYPE(gcode_name=유물). 천마총 10(장신구 7·동물화 1·석공예 1·청동용구 1), 금관총 2(장신구 2)"},
+    {"id": "Q03",
+     "question": "통일신라 시대 모든 문화유산을 종목별로 분류했을 때 종목별 문화유산 개수는 각각 몇 개인가?",
+     "expect": "Era(통일신라시대) ← FROM_ERA ← Heritage → HAS_DESIGNATION. 합계 102건: 보물 43·사적 34·국보 18·시도유형문화유산 5·문화유산자료 2 (연대 추정 3건 제외 시 99건)"},
+    {"id": "Q04",
+     "question": "문무왕이 건립을 시작하고 신문왕이 완성한 사찰은 무엇인가? 그 사찰 석탑에서 발견된 유물과 그 관리기관은 무엇인가?",
+     "expect": "MENTIONS_PERSON{건립·창건}문무왕 ∩ {완성}신문왕 → PART_OF_SITE 감은사 → 석탑(343) ← MENTIONS_HERITAGE ← 사리장엄구(473) → MANAGED_BY 국립경주박물관"},
+    {"id": "Q05",
+     "question": "선덕여왕 특별전을 연다. 선덕여왕과 관련된 유산은 무엇이고 모두 몇 건이며, 각 유산이 선덕여왕과 어떻게 연결되는가?",
+     "expect": "Heritage -MENTIONS_PERSON{role_est, evidence}→ Person(선덕여왕). 20건: 건립·창건 11, 능묘 3, 유언 2, 언급 2, 사건 2, 기록·문화 1 (역할 관계 합 21, 한 유산이 역할 둘)"},
 ]
