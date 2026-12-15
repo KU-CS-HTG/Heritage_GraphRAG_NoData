@@ -36,6 +36,7 @@ Heritage_GraphRAG/
 ├── heritage_schema.cypher          # 제약·인덱스·CSV→관계 매핑·CQ1~5 Cypher
 ├── heritage_schema_check.py        # 온톨로지 검증 (coverage·매핑·CSV 열 일치)
 ├── heritage_load.py                # 전처리 CSV → Neo4j 적재 (MP 라벨, 유산 키 id, 적재 후 수 대조)
+├── heritage_graphrag_config.py     # 5단계: Text2Cypher 보충 설명·예문 3개·그래프 확장 질의 (노트북에서 import)
 ├── heritage_verify.py              # 질문별 Cypher를 Neo4j에서 실행해 기준값과 대조 (C01~C05·CQ1~5)
 ├── heritage_baseline.py            # 공통 질문 C01~C05 기준값 계산 (out/*.csv 기준)
 ├── kg_helpers.py                   # 수업 제공 헬퍼 (수정 없이 사용)

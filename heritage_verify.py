@@ -1,4 +1,4 @@
-"""4단계 — 질문별 Cypher를 Neo4j에서 실행해 기준값과 대조한다
+"""4~5단계 — 질문별 Cypher를 Neo4j에서 실행해 기준값과 대조하고, 5단계의 예문·그래프 확장 질의가 도는지 확인한다
   공통 질문 C01~C05(기준값: out/baseline_common.json — heritage_baseline.py가 만든다)
   우리 역량 질문 CQ1~CQ5(기준값: 아래 EXPECT_CQ — README 3장의 값)
 실행:  python heritage_verify.py [CSV·기준값 폴더(기본 out)]
@@ -134,6 +134,32 @@ def main(folder: str) -> None:
             n, exp_roles = EXPECT_CQ[key]
             multi = [(r["no"], r["역할"]) for r in rows if len(r["역할"]) > 1]
             check(key, len(rows) == n and dict(roles) == exp_roles, f"유산 {len(rows)}건 · 역할별 {dict(roles)} · 역할이 둘 이상인 유산 {multi}")
+
+    # ── 5단계: Text2Cypher 예문과 그래프 확장 질의가 실제로 도는지 (heritage_graphrag_config.py)
+    print("\n── 5단계 확인 — 예문 Cypher와 그래프 확장")
+    try:
+        from heritage_graphrag_config import EXAMPLES, EXPAND_CYPHER
+    except ImportError as e:
+        print(f"⚠️ heritage_graphrag_config.py를 읽지 못했습니다: {e}")
+        EXAMPLES, EXPAND_CYPHER = [], ""
+    for i, (question, cypher) in enumerate(EXAMPLES, 1):
+        try:
+            records, _, _ = driver.execute_query(cypher)
+            rows = [r.data() for r in records]
+            results[f"예문{i}"] = rows
+            check(f"예문{i}", len(rows) > 0, f"「{question}」 → {len(rows)}행 · 첫 행 {rows[0] if rows else '(없음)'}")
+        except Exception as e:
+            check(f"예문{i}", False, f"「{question}」 질의 실패: {str(e).splitlines()[0][:200]}")
+    if EXPAND_CYPHER:
+        try:
+            ids = [r["id"] for r in driver.execute_query("MATCH (h:Heritage:MP) WHERE h.no IN ['3239', '4836'] RETURN h.id AS id")[0]]
+            records, _, _ = driver.execute_query(EXPAND_CYPHER, ids=ids)
+            rows = [r.data() for r in records]
+            results["확장"] = rows
+            ok = len(rows) == len(ids) and all(set(r) == {"id", "heritage", "links"} and r["links"] for r in rows)
+            check("그래프 확장", ok, f"{len(rows)}건 · " + " / ".join(f"{r['heritage']}: {r['links'][:4]}" for r in rows))
+        except Exception as e:
+            check("그래프 확장", False, f"질의 실패: {str(e).splitlines()[0][:200]}")
 
     out = Path(folder) / "verify_result.json"
     out.write_text(json.dumps({"summary": summary, "results": results}, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
