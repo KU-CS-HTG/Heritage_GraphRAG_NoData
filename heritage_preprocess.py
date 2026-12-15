@@ -12,10 +12,10 @@
   CQ5 선덕여왕 특별전: 재위기의 사건·업적 유산을 고르고, 각 유산이 선덕여왕과 어떻게 이어지는지 설명
         → 인물-유산 역할(건립·창건 / 사건 / 유언 / 능묘 / 기록·문화 / 언급) · 근거 문장
 
-공통 질문(C02 소유·관리, C03 직선거리 500m)을 위해 더한 것: 소유자(ccbaPoss → 관리기관과 같은 Organization, OWNED_BY) ·
-  좌표(longitude·latitude → Heritage.longitude·latitude).
-뺀 것: 한자 명칭(ccbaMnm2) · 시도/시군구 · 소재지 · 수량 · 지정일 · 등록일시 · 지정 해제 · 이미지 ·
-  분류 3단(mcodeName) — 위 질문 어디에도 쓰이지 않는다.
+공통 질문(C01 불교 유산, C02 소유·관리, C03 직선거리 500m)을 위해 더한 것: 소유자(ccbaPoss → 관리기관과 같은 Organization, OWNED_BY) ·
+  좌표(longitude·latitude → Heritage.longitude·latitude) · 분류 2·3단(bcodeName·mcodeName → Heritage.bcode_name·mcode_name, 원본 그대로).
+뺀 것: 한자 명칭(ccbaMnm2) · 시도/시군구 · 소재지 · 수량 · 지정일 · 등록일시 · 지정 해제 · 이미지 —
+  위 질문 어디에도 쓰이지 않는다.
 '추정'이 붙은 칸(_est)·표(heritage_person · heritage_event · heritage_site …)은 규칙으로 뽑은 값이라 틀릴 수 있다.
 인물·사건은 사전(PERSONS · EVENTS)에 적은 것만 찾는다 — 사전에 없는 인물은 노드가 되지 않는다.
 
@@ -320,7 +320,8 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
                           "type_id": types[tkey]["type_id"],
                           "org_id": orgs[admin]["org_id"], "era_id": ERA_ID[era_name] if era_name else None,
                           "era_raw": era_raw, "era_basis": era_basis, "overview": text,
-                          "latitude": to_coord(rec.get("latitude")), "longitude": to_coord(rec.get("longitude"))})
+                          "latitude": to_coord(rec.get("latitude")), "longitude": to_coord(rec.get("longitude")),
+                          "bcode_name": b, "mcode_name": clean(rec.get("mcodeName"))})
 
         # 유적 — 이름 → 본문 순
         found = [(k, "이름") for k, _ in sites_from_name(name)] or [(k, "본문 출토") for k in sites_from_text(text)]

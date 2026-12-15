@@ -45,7 +45,18 @@ def main(folder: str, raw_path: str | None = None) -> None:
     # ── C01 불교 관련 유산 건수와 종목별 개수
     is_b = H.type_name.fillna("").str.contains(BUDDHIST_RX) & ~H.type_name.fillna("").str.contains(EXCLUDE_RX)
     b = H[is_b]
-    print("── C01 불교 관련 유산")
+    # 원본 분류 기준(권장): 종교신앙>불교(사찰 건축) + 불교조각(불상) + 불교회화(불화) + 불교공예
+    taxo = H.bcode_name.isin(["불교조각", "불교회화", "불교공예"]) | ((H.bcode_name == "종교신앙") & (H.mcode_name == "불교"))
+    tb = H[taxo]
+    print("── C01 불교 관련 유산 — 원본 분류 기준(2단·3단)")
+    print(f"  → {len(tb)}건 · 종목별 {tb.kind_name.value_counts().to_dict()}")
+    print(f"  분류 조합: {tb.groupby(['bcode_name', 'mcode_name'], dropna=False).size().to_dict()}")
+    only_name = H[H.type_name.fillna("").str.contains(BUDDHIST_RX) & ~H.type_name.fillna("").str.contains(EXCLUDE_RX)]
+    print(f"  유형 이름 낱말 기준 {len(only_name)}건과의 차이: 분류에만 있음 {len(set(tb.heritage_id) - set(only_name.heritage_id))}건 · 낱말에만 있음 {len(set(only_name.heritage_id) - set(tb.heritage_id))}건")
+    for r in H[H.heritage_id.isin(set(only_name.heritage_id) - set(tb.heritage_id))].itertuples():
+        print(f"    낱말에만: {r.no} {r.name} ({r.gcode_name} > {r.bcode_name} > {r.mcode_name} > {r.type_name})")
+    out["C01_taxonomy"] = {"count": len(tb), "by_kind": tb.kind_name.value_counts().to_dict(), "heritages": brief(tb)}
+    print("\n── C01 (참고) 유형 이름 낱말 기준 — 위 분류 기준과 비교용")
     print("  불교로 본 유형:", b.type_name.value_counts().to_dict())
     print("  제외한 유형:  ", H[~is_b].type_name.value_counts().to_dict())
     print(f"  → {len(b)}건 · 종목별 {b.kind_name.value_counts().to_dict()}")
@@ -114,6 +125,12 @@ def main(folder: str, raw_path: str | None = None) -> None:
         print(f"  [확인] 좌표 없는 유산 {len(nc)}건 — 종목별 {nc.kind_name.value_counts().to_dict()}")
         print("    " + ", ".join(f"{r.no} {r.name}" for r in nc.itertuples()))
         out["C03"]["no_coord_list"] = brief(nc)
+        if raw_path:
+            loc = {r["id"]: (r.get("ccbaLcad") or "").strip() for r in json.loads(Path(raw_path).read_text(encoding="utf-8"))}
+            print("  [확인] 좌표 없는 유산의 소재지(ccbaLcad) — 첨성대 근처 동네(인왕동·교동·동부동·황남동·황오동·노동동 등)인지 본다")
+            for r in nc.itertuples():
+                print(f"    {r.no} {r.name} | {loc.get(r.heritage_id) or '(소재지 없음)'}")
+            out["C03"]["no_coord_location"] = {r.no: loc.get(r.heritage_id, "") for r in nc.itertuples()}
 
     # ── C04 김유신과 관련된 유산과 종목
     pid = P[P.person_name == "김유신"].person_id
@@ -140,6 +157,8 @@ def main(folder: str, raw_path: str | None = None) -> None:
         print(f"    최다: {top} {cnt.iloc[0]}건 · 유형별 {t.to_dict()} · 최다 유형: {t.index[0]}({t.iloc[0]}건)")
         g = d[d.era_id.map(en) == top].gcode_name.value_counts()
         print(f"    [확인] {top}의 유형 1단(gcode_name)별: {g.to_dict()}")
+        bc = d[d.era_id.map(en) == top].bcode_name.value_counts()
+        print(f"    [확인] {top}의 분류 2단(bcode_name)별: {bc.to_dict()}")
         out.setdefault("C05", {})[label] = {"era_counts": cnt.to_dict(), "top_era": top, "types": t.to_dict(), "gcode": g.to_dict()}
     print(f"  (시대 관계가 없는 유산 {int(H.era_id.isna().sum())}건은 센 대상이 아님)")
 

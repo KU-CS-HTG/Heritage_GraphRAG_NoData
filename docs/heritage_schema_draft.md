@@ -5,7 +5,7 @@
 
 | 파일 | 내용 |
 |---|---|
-| `heritage_ontology.ttl` | 클래스 8개, 관계 9개, 값 22개를 적은 온톨로지(Chunk·Activity 제외) |
+| `heritage_ontology.ttl` | 클래스 8개, 관계 9개, 값 24개를 적은 온톨로지(Chunk·Activity 제외) |
 | `heritage_schema.cypher` | 고유 제약, 인덱스, CSV → 관계 대응표, CQ 5개의 Cypher 질의 |
 | `heritage_schema_check.py` | `kg_helpers.py`로 coverage, 매핑, CSV 칸 이름 일치를 점검 |
 | `11_경주문화유산_스키마설계.ipynb` | 강의 노트북 11 방식의 설계 노트북(실행 결과 포함). 시대 롤백용 셀 3개가 `⚠️ 롤백 대상`으로 따로 있음 |
@@ -70,7 +70,7 @@
 
 | 클래스 | 키 | 값 |
 |---|---|---|
-| Heritage | `heritage_id`(원본 `id`) | `no`, `name`, `overview`, `era_raw`, `era_basis`, `latitude`, `longitude` |
+| Heritage | `heritage_id`(원본 `id`) | `no`, `name`, `overview`, `era_raw`, `era_basis`, `latitude`, `longitude`, `bcode_name`, `mcode_name` |
 | Designation | `kind_name` | — |
 | HeritageType | `type_id` | `type_name`, `gcode_name` |
 | Organization | `org_id` | `org_name` |
@@ -79,7 +79,7 @@
 | Person | `person_id` | `person_name` |
 | Event | `event_id` | `event_name` |
 
-**공통 질문을 위해 더한 것**: 소유자(`OWNED_BY`, 관리기관과 같은 `Organization` 노드로 합침 — C02 "불국사가 소유하거나 관리하는 국보"), 좌표(`Heritage.latitude`·`longitude` — C03 "직선거리 500m").
+**공통 질문을 위해 더한 것**: 소유자(`OWNED_BY`, 관리기관과 같은 `Organization` 노드로 합침 — C02 "불국사가 소유하거나 관리하는 국보"), 좌표(`Heritage.latitude`·`longitude` — C03 "직선거리 500m"), 분류 2·3단 원본(`Heritage.bcode_name`·`mcode_name` — C01 "불교 관련 유산": 원본 분류 `종교신앙>불교`, `불교조각`, `불교회화`, `불교공예`). 유형 노드(`HeritageType`)는 4단 이름 중심이라 2·3단이 사라져서 유산 프로퍼티로 따로 둔다.
 
 **빼는 것**: 한자 명칭, 시도·시군구, 소재지, 수량, 지정일, 이미지, 분류 3단. 5개 질문 어디에도 쓰이지 않습니다. 팀이 앞서 정한 노드 중 Material, Place, ObjectType의 세부 등도 이번 질문에는 쓰이지 않아 넣지 않았습니다.
 

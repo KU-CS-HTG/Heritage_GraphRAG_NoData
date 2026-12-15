@@ -14,6 +14,7 @@ needs={
  "CQ1":["kg:Heritage","kg:Event","kg:Person","kg:relatedEvent","kg:mentionsPerson","kg:eventName","kg:personName","kg:no","kg:name"],
  "CQ2":["kg:Heritage","kg:Site","kg:partOfSite","kg:siteName","kg:managedBy","kg:Organization","kg:orgName","kg:ofType","kg:HeritageType","kg:typeName","kg:gcodeName"],
  "CQ3":["kg:Heritage","kg:fromEra","kg:Era","kg:eraName","kg:hasDesignation","kg:Designation","kg:kindName","kg:eraBasis","kg:eraRaw"],
+ "C01":["kg:Heritage","kg:bcodeName","kg:mcodeName","kg:hasDesignation","kg:Designation","kg:kindName","kg:name"],
  "C02":["kg:Heritage","kg:ownedBy","kg:managedBy","kg:Organization","kg:orgName","kg:hasDesignation","kg:Designation","kg:kindName","kg:name"],
  "C03":["kg:Heritage","kg:latitude","kg:longitude","kg:name"],
  "CQ4":["kg:Heritage","kg:mentionsPerson","kg:Person","kg:personName","kg:partOfSite","kg:Site","kg:siteName","kg:name","kg:mentionsHeritage","kg:ofType","kg:gcodeName","kg:managedBy","kg:Organization","kg:orgName"],

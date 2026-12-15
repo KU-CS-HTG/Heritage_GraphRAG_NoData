@@ -32,7 +32,7 @@ CQ(역량 질문) 정의  →  전처리(CSV)  →  온톨로지(스키마)  →
 Heritage_GraphRAG/
 ├── _data/                          # 수업 제공 데이터 — ⚠️ 저장소에 없음(.gitignore). 각자 로컬에 직접 둔다
 ├── heritage_preprocess.py          # 전처리: raw JSON → CSV 13종
-├── heritage_ontology.ttl           # 온톨로지 (클래스 8 · 객체속성 9 · 데이터속성 22)
+├── heritage_ontology.ttl           # 온톨로지 (클래스 8 · 객체속성 9 · 데이터속성 24)
 ├── heritage_schema.cypher          # 제약·인덱스·CSV→관계 매핑·CQ1~5 Cypher
 ├── heritage_schema_check.py        # 온톨로지 검증 (coverage·매핑·CSV 열 일치)
 ├── heritage_baseline.py            # 공통 질문 C01~C05 기준값 계산 (out/*.csv 기준)

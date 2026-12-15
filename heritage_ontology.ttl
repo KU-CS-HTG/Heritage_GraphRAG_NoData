@@ -48,6 +48,8 @@ kg:eraRaw       a owl:DatatypeProperty ; rdfs:label "시대 원문 표기(고치
     rdfs:comment "원문 글자로 거는 조건('원문에 통일신라가 포함된' 등)은 Era가 아니라 이 값으로 건다. 시대 묶음의 근거를 확인할 때도 쓴다." .
 kg:eraBasis     a owl:DatatypeProperty ; rdfs:label "시대를 묶은 근거 [추정] 원문/연대 추정" ; rdfs:domain kg:Heritage ; rdfs:range xsd:string ;
     rdfs:comment "'원문'=원문에 시대 이름이 있음, '연대 추정'=연대·세기만 있어 사람이 정함(롤백 대상). 질문이 원문 기준이면 era_basis='원문'으로 거른다." .
+kg:bcodeName     a owl:DatatypeProperty ; rdfs:label "분류 2단 원본(종교신앙·불교조각·불교회화·불교공예…) — 불교 유산 묶음용" ; rdfs:domain kg:Heritage ; rdfs:range xsd:string .
+kg:mcodeName     a owl:DatatypeProperty ; rdfs:label "분류 3단 원본(불교·석조·금속조·탱화…)" ; rdfs:domain kg:Heritage ; rdfs:range xsd:string .
 kg:latitude      a owl:DatatypeProperty ; rdfs:label "위도(WGS84) — 직선거리 계산용" ; rdfs:domain kg:Heritage ; rdfs:range xsd:double .
 kg:longitude     a owl:DatatypeProperty ; rdfs:label "경도(WGS84) — 직선거리 계산용" ; rdfs:domain kg:Heritage ; rdfs:range xsd:double .
 kg:siteId       a owl:DatatypeProperty ; rdfs:label "유적 키" ; rdfs:domain kg:Site ; rdfs:range xsd:string .
