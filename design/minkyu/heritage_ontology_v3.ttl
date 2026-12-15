@@ -1,0 +1,304 @@
+# ============================================================
+# 경주 문화유산 온톨로지 — 김민규 안
+# 클래스 8개는 12/15 조 합의 그대로, 관계·프로퍼티만 설계
+# ============================================================
+
+@prefix kg:   <https://example.org/kg/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/kg/heritage-ontology>
+    a owl:Ontology ;
+    rdfs:label      "경주 문화유산 온톨로지 (김민규 안)" ;
+    owl:versionInfo "v3 — 합의 클래스 8개 기준" .
+
+
+# ============================================================
+# 1. 클래스 8개 (조 합의)
+# ============================================================
+
+kg:Heritage
+    a owl:Class ;
+    rdfs:label "문화유산" .
+
+kg:Designation
+    a owl:Class ;
+    rdfs:label "종목(국보·보물·사적…)" .
+
+kg:HeritageType
+    a owl:Class ;
+    rdfs:label "유형(분류 1~4단, 계층)" .
+
+kg:Organization
+    a owl:Class ;
+    rdfs:label "기관(소유·관리)" .
+
+kg:Era
+    a owl:Class ;
+    rdfs:label "시대(삼국·신라·통일신라·고려·조선·근대)" .
+
+kg:Site
+    a owl:Class ;
+    rdfs:label "유적(고분·사찰)" .
+
+kg:Person
+    a owl:Class ;
+    rdfs:label "인물" .
+
+kg:Event
+    a owl:Class ;
+    rdfs:label "역사 사건" .
+
+
+# ============================================================
+# 2. 정형 관계 8개 (원본 칸·명칭에서 바로 적재)
+# ============================================================
+
+# 유산 → 종목
+kg:hasDesignation
+    a owl:ObjectProperty ;
+    rdfs:label  "종목이다" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Designation .
+
+# 유산 → 유형 (분류 마지막 단)
+kg:ofType
+    a owl:ObjectProperty ;
+    rdfs:label  "유형이다(분류 마지막 단)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:HeritageType .
+
+# 유형 → 상위 유형 (C01 계층 탐색)
+kg:subTypeOf
+    a owl:ObjectProperty ;
+    rdfs:label  "상위 유형 (C01 계층 탐색)" ;
+    rdfs:domain kg:HeritageType ;
+    rdfs:range  kg:HeritageType .
+
+# 유산 → 시대 (6종 묶음)
+kg:fromEra
+    a owl:ObjectProperty ;
+    rdfs:label  "시대에 속한다(6종 묶음)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Era .
+
+# 유산 → 소유 기관 (C02)
+kg:ownedBy
+    a owl:ObjectProperty ;
+    rdfs:label  "소유자 (C02)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Organization .
+
+# 유산 → 관리 기관
+kg:managedBy
+    a owl:ObjectProperty ;
+    rdfs:label  "관리자" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Organization .
+
+# 유산 → 고분 (Q2 출토)
+kg:excavatedFrom
+    a owl:ObjectProperty ;
+    rdfs:label  "고분에서 출토됐다 (Q2)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Site .
+
+# 유산 → 사찰 (Q4·C02 소속)
+kg:partOfSite
+    a owl:ObjectProperty ;
+    rdfs:label  "사찰에 속한다 (Q4·C02)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Site .
+
+
+# ============================================================
+# 3. 추출 관계 8개 (설명문에서, 모두 evidence 보관)
+# ============================================================
+
+# --- 3-1. 유산 → 인물 (부모 1 + 하위 5) ---------------------
+
+# 부모 관계. 아래 5종을 묶는 용도이며 Neo4j에는 만들지 않음
+kg:relatedPerson
+    a owl:ObjectProperty ;
+    rdfs:label  "인물과 관련된다 (아래 5종의 부모, Neo4j에는 안 만듦)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Person .
+
+# 세우기 시작·창건 (Q4 '건립 시작', Q5)
+kg:foundedBy
+    a owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:relatedPerson ;
+    rdfs:label  "세우기 시작·창건 [추정]" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Person .
+
+# 완성 (Q4 '완성')
+kg:completedBy
+    a owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:relatedPerson ;
+    rdfs:label  "완성 [추정]" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Person .
+
+# …의 무덤 (Q5, C04)
+kg:tombOf
+    a owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:relatedPerson ;
+    rdfs:label  "…의 무덤 [추정]" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Person .
+
+# …을 기림: 비·사당·서원 (Q1, C04)
+kg:commemorates
+    a owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:relatedPerson ;
+    rdfs:label  "…을 기림(비·사당·서원) [추정]" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Person .
+
+# 그 밖에 본문에 나옴 (C04)
+kg:mentions
+    a owl:ObjectProperty ;
+    rdfs:subPropertyOf kg:relatedPerson ;
+    rdfs:label  "그 밖에 본문에 나옴 [추정]" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Person .
+
+# --- 3-2. 유산 → 사건 (Q5) --------------------------------
+
+kg:relatedEvent
+    a owl:ObjectProperty ;
+    rdfs:label  "사건과 관련(소실·중건·배경·약탈) [추정]" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Event .
+
+# --- 3-3. 유산 → 유산 (Q4 석탑 ← 사리장엄구) -----------------
+
+kg:partOf
+    a owl:ObjectProperty ;
+    rdfs:label  "다른 유산의 일부(출토·부속) [추정]" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Heritage .
+
+# --- 3-4. 인물 → 사건 (Q1 의병) ------------------------------
+
+kg:participatedIn
+    a owl:ObjectProperty ;
+    rdfs:label  "인물이 사건에 참여(의병·순절·진압) [추정]" ;
+    rdfs:domain kg:Person ;
+    rdfs:range  kg:Event .
+
+
+# ============================================================
+# 4. 노드 프로퍼티 (DatatypeProperty)
+# ============================================================
+
+# --- 4-1. Heritage -----------------------------------------
+
+# 원본 id 그대로 (벡터 → 그래프 다리)
+kg:id
+    a owl:DatatypeProperty ;
+    rdfs:label  "원본 id (벡터→그래프 다리)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  xsd:string .
+
+# 시대 원문 그대로 (Q3 CONTAINS '통일신라')
+kg:eraRaw
+    a owl:DatatypeProperty ;
+    rdfs:label  "시대 원문 그대로 (Q3)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  xsd:string .
+
+# 좌표 point (C03). 0 좌표·서울 박물관 좌표는 비움
+kg:location
+    a owl:DatatypeProperty ;
+    rdfs:label  "좌표 point (C03). 0·서울 좌표는 비움" ;
+    rdfs:domain kg:Heritage .
+
+# --- 4-2. HeritageType ---------------------------------------
+
+# 유형 키 = 전체 경로 (같은 이름이 다른 단에 나오므로)
+kg:typeKey
+    a owl:DatatypeProperty ;
+    rdfs:label  "유형 키 = 전체 경로(1단>2단>…)" ;
+    rdfs:domain kg:HeritageType ;
+    rdfs:range  xsd:string .
+
+# 유형 단 (1~4)
+kg:level
+    a owl:DatatypeProperty ;
+    rdfs:label  "유형 단(1~4)" ;
+    rdfs:domain kg:HeritageType ;
+    rdfs:range  xsd:integer .
+
+# --- 4-3. Person ---------------------------------------------
+
+# 재위 시작 연도 (왕만, Q5 보충값)
+kg:reignStart
+    a owl:DatatypeProperty ;
+    rdfs:label  "재위 시작 연도 (왕만, 보충값)" ;
+    rdfs:domain kg:Person ;
+    rdfs:range  xsd:integer .
+
+# 재위 끝 연도 (왕만, Q5 보충값)
+kg:reignEnd
+    a owl:DatatypeProperty ;
+    rdfs:label  "재위 끝 연도 (왕만, 보충값)" ;
+    rdfs:domain kg:Person ;
+    rdfs:range  xsd:integer .
+
+# --- 4-4. Event ----------------------------------------------
+
+# 사건 연도
+kg:year
+    a owl:DatatypeProperty ;
+    rdfs:label  "사건 연도" ;
+    rdfs:domain kg:Event ;
+    rdfs:range  xsd:integer .
+
+# --- 4-5. 여러 클래스가 함께 쓰는 프로퍼티 ----------------------
+
+# 이름: 모든 노드 (EXPAND_CYPHER의 links 용)
+kg:name
+    a owl:DatatypeProperty ;
+    rdfs:label  "이름 (모든 노드, EXPAND links용)" ;
+    rdfs:range  xsd:string ;
+    rdfs:domain [
+        a owl:Class ;
+        owl:unionOf (
+            kg:Heritage
+            kg:Designation
+            kg:HeritageType
+            kg:Organization
+            kg:Era
+            kg:Site
+            kg:Person
+            kg:Event
+        )
+    ] .
+
+# 종류: Site는 고분/사찰, Event는 전쟁/반란/침입/통치/종교/근대
+kg:kind
+    a owl:DatatypeProperty ;
+    rdfs:label  "Site: 고분/사찰 · Event: 전쟁/반란/침입/통치/종교/근대" ;
+    rdfs:range  xsd:string ;
+    rdfs:domain [
+        a owl:Class ;
+        owl:unionOf (
+            kg:Site
+            kg:Event
+        )
+    ] .
+
+
+# ============================================================
+# 5. 관계 프로퍼티 (RDF로는 못 적음 → 스키마 생성 시 rel_props)
+# ============================================================
+#
+#   evidence   : 모든 추출 관계 — 설명문 근거 구절
+#   raw        : OWNED_BY · MANAGED_BY — 소유자·관리자 원문 표기
+#   role       : PARTICIPATED_IN — 의병 · 승려 · 장수 …
+#   source_id  : PARTICIPATED_IN — 근거가 된 유산 id
+#   type       : RELATED_EVENT(소실·중건·배경·약탈) · PART_OF(출토·부속)
+#   year       : RELATED_EVENT — 사건 연도

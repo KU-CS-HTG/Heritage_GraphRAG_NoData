@@ -1,0 +1,8 @@
+CREATE CONSTRAINT mp_heritage_key IF NOT EXISTS FOR (n:Heritage) REQUIRE n.id IS UNIQUE;
+CREATE CONSTRAINT mp_designation_key IF NOT EXISTS FOR (n:Designation) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT mp_heritage_type_key IF NOT EXISTS FOR (n:HeritageType) REQUIRE n.type_key IS UNIQUE;
+CREATE CONSTRAINT mp_organization_key IF NOT EXISTS FOR (n:Organization) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT mp_era_key IF NOT EXISTS FOR (n:Era) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT mp_site_key IF NOT EXISTS FOR (n:Site) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT mp_person_key IF NOT EXISTS FOR (n:Person) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT mp_event_key IF NOT EXISTS FOR (n:Event) REQUIRE n.name IS UNIQUE;
