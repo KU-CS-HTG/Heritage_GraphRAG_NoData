@@ -1,0 +1,139 @@
+{
+ "team": "1조",
+ "tag": "common",
+ "schema": "노드(라벨 · 프로퍼티 · 값 예)\n- (:Designation) {kind_name 예: 국보 | 보물 | 사적}\n- (:Era) {era_id 예: E01 | E02 | E03, era_name 예: 삼국시대 | 신라시대 | 통일신라시대}\n- (:Event) {event_id 예: V01 | V02 | V03, event_name 예: 임진왜란 | 정유재란 | 병자호란}\n- (:Heritage) {name 예: 경주 불국사 다보탑 | 경주 불국사 삼층석탑 | 경주 불국사 연화교 및 칠보교, id 예: 11-37-0000200000000 | 11-37-0000210000000 | 11-37-0000220000000, no 예: 320 | 321 | 322, overview 예: 불국사는 통일신라 경덕왕 10년(751) 김대성의 발원 | 불국사는 통일신라 경덕왕 10년(751) 김대성의 발원 | 불국사의 예배공간인 대웅전과 극락전에 오르는 길은 동쪽, bcode_name 예: 종교신앙 | 교통통신 | 서각류, mcode_name 예: 불교 | 교통 | 금석각류, latitude 예: 35.7899698186069 | 35.7899677237892 | 35.7897191051224, location 예: WGS84Point(129.332267999295, 3 | WGS84Point(129.331984595091, 3 | WGS84Point(129.331642804335, 3, longitude 예: 129.332267999295 | 129.331984595091 | 129.331642804335, era_raw 예: 통일신라시대 8세기 | 통일신라시대 | 통일신라시대 초기, era_basis 예: 원문 | 연대 추정}\n- (:HeritageType) {type_id 예: T001 | T002 | T003, gcode_name 예: 유적건조물 | 기록유산 | 유물, type_name 예: 탑 | 교량 | 불전}\n- (:Organization) {org_id 예: O001 | O002 | O003, org_name 예: 불국사 | 석굴암 | 경주시}\n- (:Person) {person_id 예: P001 | P002 | P003, person_name 예: 혁거세 | 남해왕 | 유리왕}\n- (:Site) {site_id 예: S001 | S002 | S003, site_name 예: 불국사 | 백률사 | 분황사}\n관계\n- (:Heritage)-[:OWNED_BY]->(:Organization)  358개\n- (:Heritage)-[:MANAGED_BY]->(:Organization)  358개\n- (:Heritage)-[:OF_TYPE]->(:HeritageType)  358개\n- (:Heritage)-[:HAS_DESIGNATION]->(:Designation)  358개\n- (:Heritage)-[:MENTIONS_PERSON {evidence, in_name, role_est}]->(:Person)  306개\n- (:Heritage)-[:FROM_ERA]->(:Era)  244개\n- (:Heritage)-[:PART_OF_SITE {rule}]->(:Site)  77개\n- (:Heritage)-[:MENTIONS_HERITAGE]->(:Heritage)  36개\n- (:Heritage)-[:RELATED_EVENT {evidence, role_est}]->(:Event)  14개",
+ "stats": {
+  "노드": 650,
+  "관계": 2109,
+  "라벨별": {
+   "Heritage": 358,
+   "Organization": 88,
+   "HeritageType": 82,
+   "Person": 72,
+   "Site": 29,
+   "Designation": 12,
+   "Era": 6,
+   "Event": 3
+  },
+  "관계 타입별": {
+   "OWNED_BY": 358,
+   "MANAGED_BY": 358,
+   "OF_TYPE": 358,
+   "HAS_DESIGNATION": 358,
+   "MENTIONS_PERSON": 306,
+   "FROM_ERA": 244,
+   "PART_OF_SITE": 77,
+   "MENTIONS_HERITAGE": 36,
+   "RELATED_EVENT": 14
+  },
+  "유산 노드(id가 꾸러미 id)": 358
+ },
+ "schema_notes": "[Heritage — 문화유산 노드]\n- id는 원본 id(긴 문자열), no는 목록 번호(문자열). 사람이 말하는 번호는 no. name은 명칭(예: '경주 첨성대').\n- era_raw는 시대 원문 표기, era_basis는 '원문'(원문에 시대 이름이 있음) 또는 '연대 추정'(연대만 있어 사람이 정함).\n- latitude·longitude(위도·경도)와 location(point)이 있다. 거리는 point.distance(a.location, b.location)로 미터 단위. 좌표가 없는 유산은 location이 없으므로 location IS NOT NULL을 건다.\n- bcode_name(분류 2단)과 mcode_name(분류 3단)은 원본 분류 값. 불교 관련 유산(사찰 건축·불상·불화·불교 공예)은\n  bcode_name이 '불교조각'·'불교회화'·'불교공예'이거나, bcode_name='종교신앙'이면서 mcode_name='불교'인 유산이다.\n- 개수는 유산 하나가 여러 경로로 잡힐 수 있으므로 count(DISTINCT h)로 센다.\n\n[종목·유형·시대]\n- Designation.kind_name은 정식 이름 그대로 쓴다: '국보', '보물', '사적', '시도유형문화유산', '문화유산자료', '시도기념물' 등. ('시도유형'이 아니라 '시도유형문화유산')\n- HeritageType.type_name은 세부 유형(탑·불상·장신구·고분 …), gcode_name은 큰 갈래('유적건조물'·'유물'·'기록유산' 등). '고대'·'기타'처럼 뜻이 넓은 유형 이름이 있다.\n- Era.era_name은 '삼국시대', '신라시대', '통일신라시대', '고려시대', '조선시대', '근대' 여섯 개뿐이다('통일신라'가 아니라 '통일신라시대').\n  시대를 알 수 없는 유산은 FROM_ERA 관계가 없다(약 114건). 시대 질문은 FROM_ERA가 있는 유산만 센다. 원문 글자로 거는 조건은 era_raw CONTAINS '…'.\n\n[기관]\n- Organization은 소유자와 관리기관이 같은 노드다. MANAGED_BY는 관리, OWNED_BY는 소유. '소유하거나 관리하는'이면 두 관계를 모두 본다(OWNED_BY|MANAGED_BY).\n- 기관 이름이 여러 모양으로 나뉘어 있다('불국사', '불국사박물관', '대한불교조계종 불국사' …). 정확히 모르면 org_name CONTAINS를 쓴다.\n\n[인물·사건·유적]\n- MENTIONS_PERSON은 설명문에 인물 이름이 나온다는 뜻이며, role_est는 추정한 역할: '건립·창건', '완성', '유언', '능묘', '사건', '기록·문화', '언급'.\n  한 유산·한 인물에 역할이 둘 이상일 수 있다. evidence는 근거 문장. 인물은 사전에 있는 사람(신라 왕·장군·승려·의병 등 72명)만 있고, 이름은 '선덕여왕', '태종무열왕', '문무왕'처럼 왕호 그대로다.\n- RELATED_EVENT는 같은 문장에 인물과 사건이 함께 나온 유산과 사건을 잇고, role_est는 '의병', '순절·전사', '참전·공훈'. Event.event_name은 '임진왜란', '정유재란', '병자호란'.\n- PART_OF_SITE는 출토지·사찰. Site.site_name은 '천마총', '감은사'처럼 사찰은 '…사'로 통일돼 있다('…사지' 아님).\n- MENTIONS_HERITAGE는 한 유산의 설명문에 다른 유산 이름이 통째로 나온다는 뜻(방향: 언급하는 유산 → 언급된 유산, 예: 사리장엄구 → 석탑).",
+ "examples": [
+  [
+   "국립경주박물관이 관리하는 유산을 유형의 큰 갈래(유물·유적건조물 등)별로 세어 줘",
+   "MATCH (h:Heritage:MP)-[:MANAGED_BY]->(:Organization:MP {org_name: '국립경주박물관'}), (h)-[:OF_TYPE]->(t:HeritageType:MP)\nRETURN t.gcode_name AS 큰갈래, count(DISTINCT h) AS 건수 ORDER BY 건수 DESC LIMIT 50"
+  ],
+  [
+   "대릉원에서 직선거리 1km 안에 있는 사적은 무엇인가?",
+   "MATCH (c:Heritage:MP) WHERE c.name CONTAINS '대릉원' AND c.location IS NOT NULL\nMATCH (h:Heritage:MP)-[:HAS_DESIGNATION]->(:Designation:MP {kind_name: '사적'})\nWHERE h <> c AND h.location IS NOT NULL AND point.distance(h.location, c.location) <= 1000\nRETURN DISTINCT h.name AS 유산, round(point.distance(h.location, c.location)) AS 거리m ORDER BY 거리m LIMIT 50"
+  ],
+  [
+   "시대별 유산 수가 가장 적은 시대는 어디이고, 그 시대의 유산은 무엇인가?",
+   "MATCH (h:Heritage:MP)-[:FROM_ERA]->(e:Era:MP)\nWITH e, count(h) AS n ORDER BY n ASC LIMIT 1\nMATCH (x:Heritage:MP)-[:FROM_ERA]->(e)\nRETURN e.era_name AS 시대, n AS 시대유산수, x.name AS 유산 ORDER BY 유산 LIMIT 50"
+  ]
+ ],
+ "expand_cypher": "MATCH (h:Heritage:MP) WHERE h.id IN $ids\nOPTIONAL MATCH (h)-[r]-(n:MP)\nWITH h, r, n, CASE WHEN r IS NOT NULL AND startNode(r) = h THEN '→' ELSE '←' END AS dir\nWITH h, collect(DISTINCT type(r) + ' ' + dir + ' ' +\n        coalesce(n.name, n.person_name, n.era_name, n.kind_name, n.type_name, n.org_name, n.site_name, n.event_name, n.id, '') +\n        CASE WHEN r.role_est IS NOT NULL THEN ' (' + r.role_est + ')' ELSE '' END)[..20] AS links\nRETURN h.id AS id, h.name AS heritage, links",
+ "results": [
+  {
+   "id": "C01",
+   "qtype": "집계",
+   "expect": "",
+   "question": "불교와 관련된 유산(사찰 건축·불상·불화·불교 공예)은 몇 건이고, 종목별로는 몇 건인가?",
+   "answer": "불교 관련 유산은 **총 136건**입니다.\n\n- 보물: 55건\n- 시도유형문화유산: 29건\n- 문화유산자료: 22건\n- 국보: 17건\n- 사적: 13건",
+   "cypher": "MATCH (h:Heritage:MP)-[:HAS_DESIGNATION]->(d:Designation:MP)\nWHERE h.bcode_name IN ['불교조각', '불교회화', '불교공예'] OR (h.bcode_name = '종교신앙' AND h.mcode_name = '불교')\nRETURN d.kind_name AS 종목, count(DISTINCT h) AS 건수\nORDER BY 건수 DESC\nLIMIT 50",
+   "cypher_rows": 5,
+   "cypher_error": "",
+   "tries": 1,
+   "chunks": [
+    "13-37-0005020000000-C01",
+    "13-37-0005640000000-C02",
+    "13-37-0005480000000-C02",
+    "13-37-0000060000000-C02"
+   ],
+   "우리 판정": ""
+  },
+  {
+   "id": "C02",
+   "qtype": "다중 홉",
+   "expect": "",
+   "question": "불국사가 소유하거나 관리하는 국보는 무엇인가?",
+   "answer": "불국사가 소유하거나 관리하는 국보는 다음 8건입니다.\n\n- 불국사 삼층석탑 사리장엄구\n- 경주 불국사 금동아미타여래좌상\n- 경주 불국사 금동비로자나불좌상\n- 경주 석굴암 석굴\n- 경주 불국사 청운교 및 백운교\n- 경주 불국사 연화교 및 칠보교\n- 경주 불국사 삼층석탑\n- 경주 불국사 다보탑",
+   "cypher": "MATCH (h:Heritage:MP)-[:OWNED_BY|MANAGED_BY]->(o:Organization:MP), (h)-[:HAS_DESIGNATION]->(:Designation:MP {kind_name: '국보'})\nWHERE o.org_name CONTAINS '불국사'\nRETURN DISTINCT h.name AS 유산 LIMIT 50",
+   "cypher_rows": 8,
+   "cypher_error": "",
+   "tries": 1,
+   "chunks": [
+    "13-37-0005020000000-C01",
+    "11-37-0000200000000-C01",
+    "11-37-0000210000000-C01",
+    "11-37-0000230000000-C02"
+   ],
+   "우리 판정": ""
+  },
+  {
+   "id": "C03",
+   "qtype": "다중 홉(공간)",
+   "expect": "",
+   "question": "경주 첨성대에서 직선거리 500m 안에 있는 다른 유산은 무엇인가?",
+   "answer": "경주 첨성대에서 직선거리 500m 안에 있는 다른 유산은 다음과 같습니다.\n\n- 경주 동부 사적지대 — 173m\n- 경주 내물왕릉 — 177m\n- 경주 계림 — 281m\n- 경주 대릉원 일원 — 303m\n- 경주향교 대성전 — 397m\n- 경주향교 명륜당 — 399m\n- 경주향교 — 418m\n- 경주향교 동무‧서무‧신삼문 — 439m\n- 숭혜전 — 476m\n- 경주 석빙고 — 479m\n- 경주 월성 — 485m\n- 경주 최부자댁 — 493m",
+   "cypher": "MATCH (c:Heritage:MP) WHERE c.name CONTAINS '경주 첨성대' AND c.location IS NOT NULL\nMATCH (h:Heritage:MP) WHERE h <> c AND h.location IS NOT NULL AND point.distance(h.location, c.location) <= 500\nRETURN DISTINCT h.name AS 유산, round(point.distance(h.location, c.location)) AS 거리m ORDER BY 거리m LIMIT 50",
+   "cypher_rows": 12,
+   "cypher_error": "",
+   "tries": 1,
+   "chunks": [
+    "13-37-0005640000000-C02",
+    "13-37-0001610000000-C01",
+    "13-37-0003110000000-C01",
+    "13-37-0005640000000-C01"
+   ],
+   "우리 판정": ""
+  },
+  {
+   "id": "C04",
+   "qtype": "다중 홉(글)",
+   "expect": "",
+   "question": "김유신과 관련된 유산은 무엇이고, 각각 종목은 무엇인가?",
+   "answer": "김유신과 관련된 유산과 종목은 다음과 같습니다.\n\n- 경주 원원사지 동·서 삼층석탑 — 보물\n- 경주 선덕여왕릉 — 사적\n- 경주 김유신묘 — 사적\n- 경주 명활성 — 사적\n- 경주 천관사지 — 사적\n- 경주 재매정 — 사적\n- 서악서원 — 시도기념물\n- 경주 원원사지 — 사적",
+   "cypher": "MATCH (h:Heritage:MP)-[:MENTIONS_PERSON]->(:Person:MP {person_name: '김유신'})\nOPTIONAL MATCH (h)-[:HAS_DESIGNATION]->(d:Designation:MP)\nRETURN DISTINCT h.name AS 유산, d.kind_name AS 종목 LIMIT 50",
+   "cypher_rows": 8,
+   "cypher_error": "",
+   "tries": 1,
+   "chunks": [
+    "13-37-0000210000000-C01",
+    "13-37-0000210000000-C02",
+    "13-37-0002460000000-C01",
+    "13-37-0003400000000-C01"
+   ],
+   "우리 판정": ""
+  },
+  {
+   "id": "C05",
+   "qtype": "전역",
+   "expect": "",
+   "question": "경주 유산 가운데 시대를 알 수 있는 것만 보면 어느 시대에 가장 많이 몰려 있고, 그 시대의 유산은 주로 어떤 유형인가?",
+   "answer": "시대를 알 수 있는 경주 유산은 **통일신라시대**에 가장 많이 몰려 있습니다. 이 시대 유산은 유형별로 **탑(26건)**이 가장 많고, 이어 고대(15건), 불상(14건), 당간·사찰(각 7건) 순입니다.",
+   "cypher": "MATCH (h:Heritage:MP)-[:FROM_ERA]->(e:Era:MP)\nWHERE h.name CONTAINS '경주'\nWITH e, count(DISTINCT h) AS 건수 ORDER BY 건수 DESC LIMIT 1\nMATCH (h:Heritage:MP)-[:FROM_ERA]->(e), (h)-[:OF_TYPE]->(t:HeritageType:MP)\nWHERE h.name CONTAINS '경주'\nRETURN e.era_name AS 시대, t.type_name AS 유형, count(DISTINCT h) AS 유산수 ORDER BY 유산수 DESC LIMIT 50",
+   "cypher_rows": 23,
+   "cypher_error": "",
+   "tries": 1,
+   "chunks": [
+    "13-37-0003110000000-C01",
+    "13-37-0004300000000-C01",
+    "13-37-0000960000000-C01",
+    "13-37-0000880000000-C01"
+   ],
+   "우리 판정": ""
+  }
+ ]
+}
