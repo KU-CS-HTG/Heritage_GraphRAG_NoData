@@ -2,7 +2,7 @@
 
 강의 05 방식대로 역량 질문(CQ)에서 출발해, CQ에 필요한 값만 뽑는다.
   CQ1 임진왜란·정유재란 때 경주에서 의병으로 활동한 인물을 조명하는 특별전을 연다. 관련 유산은?
-        → 유산 · 사건(임진왜란/정유재란) · 인물 · 인물-사건 역할(의병 / 순절·전사 / 참전·공훈)
+        → 유산 · 사건(임진왜란/정유재란) · 인물 · 유산-사건 역할(의병 / 순절·전사 / 참전·공훈) · 유산-인물 역할(의병)
   CQ2 천마총·금관총에서 출토된 유물 중 국립경주박물관이 관리하는 유산을 출토지별·유형별로 분류
         → 출토지(Site) · 유산-출토지 · 유형(Type) · 관리기관(Organization)
   CQ3 통일신라 시대 모든 문화유산을 종목별로 분류했을 때 종목별 문화유산 개수는 각각 몇 개인가?
@@ -14,7 +14,7 @@
 
 뺀 것: 한자 명칭(ccbaMnm2) · 시도/시군구 · 좌표 · 소재지 · 수량 · 지정일 · 등록일시 · 지정 해제 · 이미지 · 소유자 ·
   분류 3단(mcodeName) — 위 CQ 어디에도 쓰이지 않는다(지도·동선 질문을 더하면 좌표·소재지를 다시 넣는다).
-'추정'이 붙은 칸(_est)·표(heritage_person · person_event · heritage_site …)은 규칙으로 뽑은 값이라 틀릴 수 있다.
+'추정'이 붙은 칸(_est)·표(heritage_person · heritage_event · heritage_site …)은 규칙으로 뽑은 값이라 틀릴 수 있다.
 인물·사건은 사전(PERSONS · EVENTS)에 적은 것만 찾는다 — 사전에 없는 인물은 노드가 되지 않는다.
 
 강의 노트북에서 가져온 패턴 (sif_preprocess.py와 같다)
@@ -24,7 +24,7 @@
 
 실행:  python heritage_preprocess.py <heritage_raw.json> [출력폴더] [--no-infer-era]
         (--no-infer-era: 연대만 보고 시대를 정한 유산(ERA_INFERRED)을 시대에 묶지 않는다 = 롤백)
-        (같은 폴더에 heritage_chunks.json·heritage_emb_ids.json이 있으면 chunks.csv도 만든다 — 임베딩은 heritage_emb.npy의 emb_row번째 줄)
+        (설명문 조각·임베딩(heritage_chunks.json·heritage_emb.npy)은 그래프에 적재하지 않는다 — 그래프 밖에서 검색하고 heritage_id로만 잇는다)
 """
 import json
 import re
@@ -150,8 +150,9 @@ UIBYEONG = re.compile(r"의병")
 MARTYR = re.compile(r"순절|순국|전사")
 # 우선순위: 의병 > 순절·전사 > 참전·공훈. 같은 문장에 인물과 사건이 함께 나올 때만 이어 준다
 # (원본에는 '인물이 사건에 참여했다'를 나타내는 칸이 없어 문장 안 함께 나옴으로 만든다).
-# 한 줄이 '어느 유산의 본문에서 · 누가 · 어느 사건에서 · 무슨 역할'이라 활동 기록(Activity) 노드 하나가 된다 —
-# 인물-사건만 이으면 최진립이 스치듯 나온 다른 유산까지 딸려 와서, 유산 칸(heritage_id)을 함께 둔다.
+# 결과는 '유산-사건' 관계(RELATED_EVENT {role_est, evidence})가 된다 — 인물-사건만 이으면 최진립이 스치듯 나온
+# 다른 유산까지 딸려 오므로, 같은 문장에 인물과 사건이 함께 나온 유산만 사건과 잇는다. 같은 유산·사건에 여러 인물이
+# 있으면 역할 우선순위가 높은 한 줄만 남긴다.
 PRIORITY = {"의병": 0, "순절·전사": 1, "참전·공훈": 2}
 
 
@@ -279,7 +280,7 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
     orgs: dict[str, dict] = {}
     sites: dict[str, dict] = {}
     heritages = []
-    h_site, h_person, p_event, h_ref = [], [], [], []
+    h_site, h_person, h_event, h_ref = [], [], [], []
 
     for rec in raw:
         hid = rec["id"]                                  # 청크·임베딩의 heritage_id와 같은 값 — 벡터 검색과 그대로 잇는다
@@ -317,9 +318,12 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
                 for role, evid in mention_roles(text, name, rx):
                     h_person.append({"heritage_id": hid, "person_id": PERSON_ID[p], "role_est": role,
                                      "in_name": bool(rx.search(name)), "evidence": evid})
+        best: dict[str, tuple[str, str]] = {}                     # 사건 → (역할, 근거 문장). 유산·사건 하나에 한 줄
         for (p, e), (role, evid) in person_event_pairs(text).items():
-            p_event.append({"activity_id": f"A{len(p_event) + 1:04d}", "heritage_id": hid, "person_id": PERSON_ID[p],
-                            "event_id": EVENT_ID[e], "role_est": role, "evidence": evid})
+            if e not in best or PRIORITY[role] < PRIORITY[best[e][0]]:
+                best[e] = (role, evid)
+        for e, (role, evid) in best.items():
+            h_event.append({"heritage_id": hid, "event_id": EVENT_ID[e], "role_est": role, "evidence": evid})
 
     # 유산 간 언급(석탑 → 그 탑에서 나온 사리장엄구): 본문에 다른 유산의 이름이 통째로 나오면 잇는다(CQ4)
     squashed = {h["heritage_id"]: squash(h["name"]) for h in heritages}
@@ -343,19 +347,9 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
         "events": pd.DataFrame(events),
         "heritage_site": pd.DataFrame(h_site),
         "heritage_person": pd.DataFrame(h_person),
-        "person_event": pd.DataFrame(p_event),
+        "heritage_event": pd.DataFrame(h_event),
         "heritage_ref": pd.DataFrame(h_ref),
     }
-    # 설명문 조각(Chunk) — GraphRAG 검색용. 임베딩(1024차원)은 CSV에 풀어 쓰지 않고 heritage_emb.npy에 둔 채,
-    # emb_row(npy의 몇 번째 줄인가)만 적는다. 적재할 때 npy에서 읽어 Chunk.embedding으로 넣는다.
-    chunks_path = Path(src).with_name("heritage_chunks.json")
-    emb_ids_path = Path(src).with_name("heritage_emb_ids.json")
-    if chunks_path.exists():
-        ch = json.loads(chunks_path.read_text(encoding="utf-8"))
-        emb_row = {cid: i for i, cid in enumerate(json.loads(emb_ids_path.read_text(encoding="utf-8")))} if emb_ids_path.exists() else {}
-        tables["chunks"] = pd.DataFrame([{"chunk_id": c["chunk_id"], "heritage_id": c["heritage_id"],
-                                          "chunk_order": c["order"], "text": c["text"],
-                                          "emb_row": emb_row.get(c["chunk_id"])} for c in ch])
     for name, df in tables.items():
         df.to_csv(out / f"{name}.csv", index=False, encoding="utf-8-sig")   # 엑셀에서도 한글이 깨지지 않게
         print(f"{name:<16} {len(df):>6}줄  칸 {list(df.columns)}")
@@ -371,8 +365,8 @@ def check(t: dict[str, pd.DataFrame]) -> None:
     eid = {r.event_name: r.event_id for r in t["events"].itertuples()}
     print("\n── 점검 ──")
 
-    pe = t["person_event"]
-    ui = pe[(pe.role_est == "의병") & pe.event_id.isin([eid["임진왜란"], eid["정유재란"]])]
+    he = t["heritage_event"]
+    ui = he[(he.role_est == "의병") & he.event_id.isin([eid["임진왜란"], eid["정유재란"]])]
     print(f"CQ1 의병 유산 {ui.heritage_id.nunique()}건: {no(ui.heritage_id.unique())}")
 
     hs, sites_, orgs_ = t["heritage_site"], t["sites"], t["organizations"].set_index("org_id")
@@ -402,11 +396,6 @@ def check(t: dict[str, pd.DataFrame]) -> None:
     for hid in start & done:
         kids = ref[ref.ref_heritage_id == hid].heritage_id.tolist()
         print(f"     {h.loc[hid, 'name']}를 본문에서 언급하는 유산: {[h.loc[k, 'name'] for k in kids]}")
-
-    if "chunks" in t:
-        ck = t["chunks"]
-        print(f"청크 {len(ck)}건 · 유산 {ck.heritage_id.nunique()}건에 붙음 · 유산 없는 청크 {int((~ck.heritage_id.isin(h.index)).sum())}건 · "
-              f"emb_row 비어 있음 {int(ck.emb_row.isna().sum())}건")
 
     sd = hp[hp.person_id == pid["선덕여왕"]]
     print(f"CQ5 선덕여왕 유산 {sd.heritage_id.nunique()}건 · 역할 {sd.role_est.value_counts().to_dict()}")

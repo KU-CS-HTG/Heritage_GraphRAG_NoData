@@ -21,7 +21,7 @@ CQ(역량 질문) 정의  →  전처리(CSV)  →  온톨로지(스키마)  →
 | 전처리 (JSON → 노드/관계 CSV) | ✅ | `heritage_preprocess.py` → `out/*.csv` |
 | 스키마 설계 (온톨로지·Cypher·검증) | ✅ 초안, 팀 검토 필요 | `heritage_ontology.ttl`, `heritage_schema.cypher`, `heritage_schema_check.py`, `11_경주문화유산_스키마설계.ipynb`, `docs/heritage_schema_draft.md` |
 | Neo4j 적재 + CQ 쿼리 검증 | ⬜ | (수업 스타터 노트북 2·3절) |
-| 설명문(Chunk)에서 추출·벡터 검색, GraphRAG | ⬜ | (수업 스타터 노트북 4·5절) |
+| 설명문 벡터 검색(그래프 밖)·GraphRAG | ⬜ | (수업 스타터 노트북 4·5절) |
 | 질문 실행·결과 저장·정리 | ⬜ | (수업 스타터 노트북 6·7절) |
 
 ---
@@ -31,9 +31,9 @@ CQ(역량 질문) 정의  →  전처리(CSV)  →  온톨로지(스키마)  →
 ```
 Heritage_GraphRAG/
 ├── _data/                          # 수업 제공 데이터 — ⚠️ 저장소에 없음(.gitignore). 각자 로컬에 직접 둔다
-├── heritage_preprocess.py          # 전처리: raw JSON → CSV 13종
-├── heritage_ontology.ttl           # 온톨로지 (클래스 10 · 객체속성 11 · 데이터속성 28)
-├── heritage_schema.cypher          # 제약·벡터 인덱스·CSV→관계 매핑·CQ1~5 Cypher
+├── heritage_preprocess.py          # 전처리: raw JSON → CSV 12종
+├── heritage_ontology.ttl           # 온톨로지 (클래스 8 · 객체속성 8 · 데이터속성 20)
+├── heritage_schema.cypher          # 제약·인덱스·CSV→관계 매핑·CQ1~5 Cypher
 ├── heritage_schema_check.py        # 온톨로지 검증 (coverage·매핑·CSV 열 일치)
 ├── kg_helpers.py                   # 수업 제공 헬퍼 (수정 없이 사용)
 ├── 11_경주문화유산_스키마설계.ipynb    # 스키마 설계 과정 노트북 (실행 결과 포함)
@@ -69,7 +69,7 @@ Heritage_GraphRAG/
 
 ### 4-1. 전처리 — `heritage_preprocess.py`
 
-`heritage_raw.json` → 그래프 적재용 CSV 13종을 만듭니다. **규칙 기반**이며 LLM을 쓰지 않습니다(재현 가능).
+`heritage_raw.json` → 그래프 적재용 CSV 12종을 만듭니다. **규칙 기반**이며 LLM을 쓰지 않습니다(재현 가능).
 
 ```bash
 python heritage_preprocess.py _data/heritage_raw.json out          # 기본 (시대 연대 추정 포함)
@@ -87,9 +87,8 @@ python heritage_preprocess.py _data/heritage_raw.json out --no-infer-era   # 연
 | `persons` / `events` | 인물 / 사건 (사전 기반) | 72 / 3 |
 | `heritage_site` | 유산 ↔ 장소 | 77 |
 | `heritage_person` | 유산 ↔ 인물 언급 (역할 추정 포함) | 306 |
-| `person_event` | 인물·사건·유산·역할 묶음 (Activity) | 19 |
+| `heritage_event` | 유산 ↔ 사건 (같은 문장에 인물·사건 동시 등장, 역할 추정 포함) | 확인 필요(전처리 재실행 후 기록) |
 | `heritage_ref` | 유산 ↔ 유산 언급 | 36 |
-| `chunks` | 설명문 조각 + 임베딩 행 번호 | 527 |
 
 실행 마지막에 CQ1~5 기준값을 출력해 검증합니다.
 
@@ -99,7 +98,7 @@ python heritage_preprocess.py _data/heritage_raw.json out --no-infer-era   # 연
 
 수업 노트북(05 → 07)의 순서를 따랐습니다: **CQ → 클래스냐 값이냐 → domain/range → coverage → Neo4j 매핑**.
 
-**클래스 10개**
+**클래스 8개** (Chunk·Activity는 팀 회의에서 제외)
 
 | 클래스 | 설명 | Neo4j 라벨 |
 |---|---|---|
@@ -111,21 +110,19 @@ python heritage_preprocess.py _data/heritage_raw.json out --no-infer-era   # 연
 | Site | 사찰·고분 등 장소 | `Site` |
 | Person | 인물 | `Person` |
 | Event | 사건 (임진왜란·정유재란 등) | `Event` |
-| Activity | 인물·사건·유산·역할을 묶는 기록 | `Activity` |
-| Chunk | 설명문 조각 + 임베딩 | `Chunk` |
 
-**관계 11개**: `HAS_DESIGNATION`, `OF_TYPE`, `MANAGED_BY`, `FROM_ERA`, `PART_OF_SITE`, `MENTIONS_PERSON`,
-`MENTIONS_HERITAGE`, `IN_HERITAGE`, `BY_PERSON`, `DURING_EVENT`, `CHUNK_OF`
+**관계 8개**: `HAS_DESIGNATION`, `OF_TYPE`, `MANAGED_BY`, `FROM_ERA`, `PART_OF_SITE`, `MENTIONS_PERSON`,
+`MENTIONS_HERITAGE`, `RELATED_EVENT`
 
 #### 팀이 합의한 핵심 설계 결정
 
 | 결정 | 내용 | 이유 |
 |---|---|---|
-| **Activity 노드** | 인물–사건–유산–역할을 한 노드로 묶음 (관계 속성 ✗) | 인물→사건만 직접 잇으면 CQ1이 8건이 아닌 12건이 됨 (11685·20581·20582·22284는 지나가듯 언급) |
+| **Activity 제외 → `RELATED_EVENT`** | 인물–사건–유산–역할 묶음을 `Heritage-[:RELATED_EVENT {role_est, evidence}]->Event` 관계로 대체 | 같은 문장에 인물·사건이 함께 나온 유산만 사건과 잇는다. 인물→사건만 직접 잇는 방식은 CQ1이 8건이 아닌 12건이 됨 |
 | **종목·유형은 노드** | 값(속성)이 아니라 노드 | CQ3처럼 종목별 집계·탐색이 핵심 |
 | **시대 6노드** | 삼국·신라·통일신라·고려·조선·근대 | 원문 시대 표기가 116종이라 그대로는 노드로 부적합 |
 | **원문 보존** | `Heritage.era_raw`(원문), `Heritage.era_basis`(`원문` / `연대 추정`) | 정규화해도 원문으로 되돌리고 구분 가능 |
-| **Chunk 포함** | 설명문 조각과 임베딩을 스키마에 포함 | 벡터 검색(GraphRAG)의 진입점 |
+| **Chunk는 그래프 밖** | 설명문 조각·임베딩은 스키마에서 제외. 그래프 밖(`heritage_emb.npy` 내적, k=4)에서 검색하고 `heritage_id`로만 그래프와 연결 | 팀 회의 결정. 벡터 인덱스 없이 numpy로 검색 |
 | **미사용 이름 제거** | `kindCode`·`bcodeName`·`isMasked`·`personType`·`mentionsEvent`·`representedBy` | CQ가 쓰지 않는 이름은 스키마에 두지 않음 |
 
 #### ⚠️ 롤백 대상 — 시대 "연대 추정" 15건
@@ -143,7 +140,7 @@ python heritage_schema_check.py
 ```
 
 `kg_helpers`로 확인합니다: 모든 CQ가 온톨로지로 답 가능(coverage ✅) · 안 쓰이는 이름 0 ·
-Neo4j로 매핑 안 된 항목 0 · CSV 열 ↔ 온톨로지 속성 일치(10개 클래스 모두 ✅).
+Neo4j로 매핑 안 된 항목 0 · CSV 열 ↔ 온톨로지 속성 일치(8개 클래스 모두 ✅).
 
 ---
 
@@ -192,14 +189,14 @@ python heritage_schema_check.py
 | 12/14 | 1. 설계 기록 | 스타터 1절에 온톨로지·결정 사항 옮겨 적기 (`heritage_schema_draft.md` 활용) |
 | 12/15 | 2. 정형 칸 적재 | `heritage_schema.cypher` 로 제약·인덱스 생성 → `out/*.csv` 적재 (`MP` 라벨) |
 | 12/15 | 3. 그래프 점검 | 노드·관계 수를 CSV 행 수와 대조, CQ1~5 Cypher 결과를 3장 기준값과 비교 |
-| 12/16 | 4. 설명문에서 붙이기 | 인물·사건·Activity·참조 관계를 설명문 기반으로 보강 (역할 오류 수정 포함) |
-| 12/17 | 5. GraphRAG | 벡터 인덱스(`chunk_embedding`, 1024차원·cosine, k=4) + 그래프 탐색으로 답변 생성 |
+| 12/16 | 4. 설명문에서 붙이기 | 인물·사건(`RELATED_EVENT`)·참조 관계를 설명문 기반으로 보강 (역할 오류 수정 포함) |
+| 12/17 | 5. GraphRAG | 그래프 밖 벡터 검색(`heritage_emb.npy` 내적, k=4) → 청크의 `heritage_id`로 그래프 조회 → 답변 생성 |
 | — | 6. 질문 실행 | 공통 질문 5개 + 조별 CQ 5개 실행, 결과 저장 |
 | — | 7. 정리 | `MP` 노드만 삭제 |
 
 ### 6-3. 주의할 점
 
-- `heritage_schema.cypher` 의 **벡터 인덱스 문법(Neo4j 5.11+)과 CQ Cypher는 아직 Neo4j에서 실행해 보지 않았습니다.** 적재 시 오류가 나면 수정이 필요합니다.
+- `heritage_schema.cypher` 의 **CQ Cypher는 아직 Neo4j에서 실행해 보지 않았습니다.** 적재 시 오류가 나면 수정이 필요합니다.
 - 조별 비교를 위해 **청크·임베딩 파일, 임베딩 모델(`BAAI/bge-m3`, normalize), 벡터 검색 k=4, LLM temperature 0** 은 바꾸지 않습니다 (수업 제공 `_data/README.md`).
 - 설명문에서 추정한 값(`_est`)은 정답으로 단정하지 말고 근거(`evidence`)와 함께 확인합니다.
 - CQ5(선덕여왕)는 정답 집합이 키워드 언급 건수와 거의 같아서 다중 홉 변별력이 약합니다 — 질문 설계 시 감안.
