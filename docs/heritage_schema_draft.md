@@ -68,6 +68,23 @@
 // 설명문 조각(Chunk)은 그래프에 없음: 그래프 밖(heritage_emb.npy)에서 k=4 검색 → 청크의 heritage_id로 Heritage 조회
 ```
 
+구조도 — 모든 관계가 `Heritage`에서 시작하고, `MENTIONS_HERITAGE`만 자기 자신으로 돌아온다.
+`MANAGED_BY`와 `OWNED_BY`는 같은 `Organization` 노드로 들어가는 두 갈래다. (적재된 그래프에서는 모든 노드에 `MP` 라벨이 함께 붙고, 유산 키는 `id`로 들어간다.)
+
+```mermaid
+flowchart LR
+    H[Heritage 문화유산]
+    H -->|HAS_DESIGNATION| D[Designation 종목]
+    H -->|OF_TYPE| T[HeritageType 유형]
+    H -->|MANAGED_BY| O[Organization 기관]
+    H -->|OWNED_BY| O
+    H -->|FROM_ERA| E[Era 시대]
+    H -->|PART_OF_SITE| S[Site 유적]
+    H -->|"MENTIONS_PERSON<br/>role_est, in_name, evidence"| P[Person 인물]
+    H -->|"RELATED_EVENT<br/>role_est, evidence"| V[Event 사건]
+    H -->|MENTIONS_HERITAGE| H
+```
+
 | 클래스 | 키 | 값 |
 |---|---|---|
 | Heritage | `heritage_id`(원본 `id`) | `no`, `name`, `overview`, `era_raw`, `era_basis`, `latitude`, `longitude`, `bcode_name`, `mcode_name` |
