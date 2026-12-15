@@ -61,7 +61,7 @@ MATCH (relic:Heritage:MP)-[:MENTIONS_HERITAGE]->(tower), (relic)-[:OF_TYPE]->(:H
 RETURN DISTINCT site.site_name AS 사찰, tower.name AS 석탑, relic.no AS 유물no, relic.name AS 유물, o.org_name AS 관리기관"""
 Q["CQ5"] = """
 MATCH (h:Heritage:MP)-[m:MENTIONS_PERSON]->(:Person:MP {person_name: '선덕여왕'})
-RETURN h.no AS no, h.name AS 명칭, m.role_est AS 역할 ORDER BY toInteger(h.no)"""
+RETURN h.no AS no, h.name AS 명칭, collect(DISTINCT m.role_est) AS 역할 ORDER BY toInteger(h.no)"""
 
 # README 3장의 기준값 (우리 역량 질문)
 EXPECT_CQ = {
@@ -70,7 +70,7 @@ EXPECT_CQ = {
     "CQ3": {"보물": 43, "사적": 34, "국보": 18, "시도유형문화유산": 5, "문화유산자료": 2},
     "CQ3-원문": {"보물": 42, "사적": 32, "국보": 18, "시도유형문화유산": 5, "문화유산자료": 2},
     "CQ4": ("감은사", "473", "국립경주박물관"),
-    "CQ5": 20,
+    "CQ5": (20, {"건립·창건": 11, "능묘": 3, "유언": 2, "언급": 2, "사건": 2, "기록·문화": 1}),   # (유산 수, 역할별 관계 수 — 한 유산이 역할을 둘 가질 수 있어 합은 21)
 }
 
 
@@ -129,7 +129,11 @@ def main(folder: str) -> None:
             exp = EXPECT_CQ[key]
             check(key, any(h == exp for h in hit), f"{[(r['사찰'], r['석탑'], r['유물no'], r['유물'], r['관리기관']) for r in rows]}")
         elif key == "CQ5":
-            check(key, len(rows) == EXPECT_CQ[key], f"{len(rows)}건 · 역할 { {r['역할'] for r in rows} }")
+            from collections import Counter
+            roles = Counter(role for r in rows for role in r["역할"])
+            n, exp_roles = EXPECT_CQ[key]
+            multi = [(r["no"], r["역할"]) for r in rows if len(r["역할"]) > 1]
+            check(key, len(rows) == n and dict(roles) == exp_roles, f"유산 {len(rows)}건 · 역할별 {dict(roles)} · 역할이 둘 이상인 유산 {multi}")
 
     out = Path(folder) / "verify_result.json"
     out.write_text(json.dumps({"summary": summary, "results": results}, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
