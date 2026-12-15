@@ -35,10 +35,12 @@ Heritage_GraphRAG/
 ├── heritage_ontology.ttl           # 온톨로지 (클래스 8 · 객체속성 9 · 데이터속성 22)
 ├── heritage_schema.cypher          # 제약·인덱스·CSV→관계 매핑·CQ1~5 Cypher
 ├── heritage_schema_check.py        # 온톨로지 검증 (coverage·매핑·CSV 열 일치)
+├── heritage_baseline.py            # 공통 질문 C01~C05 기준값 계산 (out/*.csv 기준)
 ├── kg_helpers.py                   # 수업 제공 헬퍼 (수정 없이 사용)
 ├── 11_경주문화유산_스키마설계.ipynb    # 스키마 설계 과정 노트북 (실행 결과 포함)
 ├── docs/
-│   └── heritage_schema_draft.md    # 스키마 설계 근거·결정·확인 목록 ★
+│   ├── heritage_schema_draft.md    # 스키마 설계 근거·결정·확인 목록 ★
+│   └── implementation_plan.md      # 공통 질문 5개 기준 구현 계획(단계별)
 └── out/                            # 전처리 결과 CSV — ⚠️ 저장소에 없음(.gitignore). 스크립트로 직접 생성
 ```
 
