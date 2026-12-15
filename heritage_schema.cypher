@@ -27,7 +27,7 @@ CREATE INDEX organization_nm IF NOT EXISTS FOR (n:Organization) ON (n.org_name);
 // heritage_event.csv → (Heritage)-[:RELATED_EVENT {role_est, evidence}]->(Event)
 // (설명문 조각·임베딩은 그래프에 넣지 않는다: 그래프 밖에서 검색하고 heritage_id로만 이 그래프와 잇는다)
 
-// ── CQ 질의
+// ── CQ 질의 (설계 기록용 초안. 실제로 실행·검증되는 최신 질의는 heritage_verify.py의 Q 사전에 있다 — 우리 노드만 잡도록 :MP 라벨을 붙였다)
 // CQ1 임진왜란·정유재란 때 의병으로 활동한 인물과 관련된 유산
 MATCH (h:Heritage)-[:RELATED_EVENT {role_est:'의병'}]->(e:Event)
 WHERE e.event_name IN ['임진왜란','정유재란']
