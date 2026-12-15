@@ -1,5 +1,6 @@
 """✏️ 2-1 — 정형 칸을 적재 행으로 바꾼다 (김민규 안). 노트북 2-1 셀에 그대로 붙여 넣을 수 있게 heritage(원본 목록)만 입력으로 받는다.
 원본은 고치지 않고 새 목록 rows / type_rows 를 만든다. 추출 관계(인물·사건·PART_OF)는 수요일 4절에서 붙인다.
+12/15 오후: 남산 절터 Site · century · 시대 칸 왕 이름(DATED_TO_REIGN) · district 추가 (다른 조 역량 질문 15개로 시험한 뒤 보강, ../설계_수정_후보.md)
 """
 import re
 
@@ -25,17 +26,44 @@ def norm_org(s: str | None) -> str | None:
     s = re.sub(r"\s*(등|외)$", "", s)                                     # 경주시 등 → 경주시
     return s
 
-# ── 유적(Site). 고분 3곳은 EXCAVATED_FROM, 사찰(…사/…사지/…암)은 PART_OF_SITE — 모두 명칭 앞부분 규칙
+# ── 유적(Site). 고분 3곳은 EXCAVATED_FROM, 사찰(…사/…사지/…암)·남산 절터(남산 ○○곡/○○계/○○사지/○○암)는 PART_OF_SITE — 모두 명칭 앞부분 규칙
 TOMBS = ("천마총", "금관총", "황남대총")
 TEMPLE_RX = re.compile(r"^(?:경주\s+)?(\S+?(?:사지|사|암))(?:\s|$)")
 NOT_TEMPLE = {"덕봉정사", "북산서사", "경주표암"}                             # '사'·'암'으로 끝나지만 절이 아님. '삼안총'은 총포라 TOMBS 에 없음
+NAMSAN_RX = re.compile(r"^경주\s*남산\s+")                                 # 경주 남산 용장사곡 삼층석탑 → 남산 용장사곡
+VALLEY_RX = re.compile(r"^(\S+?(?:곡|계))(?:\s|$)")
 def site_of(name: str) -> tuple[str, str] | None:
     n = re.sub(r"^경주\s+", "", name)
     for t in TOMBS:
         if n.startswith(t): return t, "고분"
+    m = NAMSAN_RX.match(name)
+    if m:                                                                # 남산은 골짜기(곡·계)나 암자·절터 이름으로 묶는다
+        rest = name[m.end():]
+        v = TEMPLE_RX.match(rest) or VALLEY_RX.match(rest)
+        return (f"남산 {v.group(1)}", "절터") if v else None
     m = TEMPLE_RX.match(name)
     if m and m.group(1) not in NOT_TEMPLE: return m.group(1), "사찰"
     return None
+
+# ── 세기(century). '8세기' 글자 → 그대로, 아니면 괄호 안 연도·'서기 N'·'N년' 에서 계산. 재위 N년(예: 경덕왕 8년)은 괄호 안 서기 연도를 우선해 피한다
+def century(s: str | None) -> int | None:
+    s = s or ""
+    m = re.search(r"(\d{1,2})\s*세기", s)
+    if m: return int(m.group(1))
+    m = re.search(r"\(\s*(\d{2,4})\s*(?:년)?", s) or re.search(r"서기\s*(\d{2,4})", s) or re.search(r"(?<!\d)(\d{3,4})\s*년", s)
+    return (int(m.group(1)) - 1) // 100 + 1 if m else None
+
+# ── 시대 칸의 왕 이름(38건) → Person 노드 + DATED_TO_REIGN. 4절에서 뽑는 인물과 같은 이름 규칙(○○왕·○○여왕)이라 같은 노드로 합쳐진다
+KING_RX = re.compile(r"([가-힣]{1,3}(?:여왕|왕))(?![릉])")
+def king_of(s: str | None) -> str | None:
+    m = KING_RX.search(s or "")
+    return m.group(1) if m else None
+
+# ── 소재지에서 읍·면·동 하나(327건). 도로명만 있거나 '경상북도 경주시'뿐인 31건은 비운다
+DIST_RX = re.compile(r"([가-힣]{1,5}(?:읍|면|동))(?=[\s,)\d]|$)")
+def district_of(addr: str | None) -> str | None:
+    ds = [d for d in DIST_RX.findall(addr or "") if d != "경주시" and not d.endswith("운동")]
+    return ds[0] if ds else None
 
 # ── 좌표. '0' 은 좌표 없음(63건), 37.5x 는 서울 국립중앙박물관 좌표(3건) → 비운다
 def coord(h: dict) -> tuple[float | None, float | None]:
@@ -59,6 +87,8 @@ def build_rows(heritage: list[dict]) -> tuple[list[dict], list[dict]]:
             "designation": h["ccmaName"],
             "type_key": ">".join(path) or None,
             "era_raw": h.get("ccceName") or None, "era": era6(h.get("ccceName")),
+            "century": century(h.get("ccceName")), "king": king_of(h.get("ccceName")),
+            "district": district_of(h.get("ccbaLcad")),
             "owner": norm_org(h["ccbaPoss"]), "owner_raw": h["ccbaPoss"],
             "manager": norm_org(h["ccbaAdmin"]), "manager_raw": h["ccbaAdmin"],
             "site": site[0] if site else None, "site_kind": site[1] if site else None,
@@ -84,7 +114,7 @@ MERGE (t)-[:SUB_TYPE_OF]->(p)
 LOAD_CYPHER = """
 UNWIND $rows AS r
 MERGE (h:Heritage {id: r.id})
-  SET h:MP, h.name = r.name, h.era_raw = r.era_raw,
+  SET h:MP, h.name = r.name, h.era_raw = r.era_raw, h.century = r.century, h.district = r.district,
       h.location = CASE WHEN r.lat IS NULL THEN null ELSE point({latitude: r.lat, longitude: r.lon}) END
 MERGE (d:Designation {name: r.designation})
   SET d:MP
@@ -104,7 +134,10 @@ FOREACH (_ IN CASE WHEN r.manager IS NULL THEN [] ELSE [1] END |
 FOREACH (_ IN CASE WHEN r.site_kind = '고분' THEN [1] ELSE [] END |
   MERGE (s:Site {name: r.site}) SET s:MP, s.kind = '고분'
   MERGE (h)-[:EXCAVATED_FROM]->(s))
-FOREACH (_ IN CASE WHEN r.site_kind = '사찰' THEN [1] ELSE [] END |
-  MERGE (s:Site {name: r.site}) SET s:MP, s.kind = '사찰'
+FOREACH (_ IN CASE WHEN r.site_kind IN ['사찰', '절터'] THEN [1] ELSE [] END |
+  MERGE (s:Site {name: r.site}) SET s:MP, s.kind = r.site_kind
   MERGE (h)-[:PART_OF_SITE]->(s))
+FOREACH (_ IN CASE WHEN r.king IS NULL THEN [] ELSE [1] END |
+  MERGE (p:Person {name: r.king}) SET p:MP, p.kind = '왕'
+  MERGE (h)-[:DATED_TO_REIGN]->(p))
 """

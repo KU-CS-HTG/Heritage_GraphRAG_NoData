@@ -52,7 +52,7 @@ kg:Event
 
 
 # ============================================================
-# 2. 정형 관계 8개 (원본 칸·명칭에서 바로 적재)
+# 2. 정형 관계 9개 (원본 칸·명칭에서 바로 적재)
 # ============================================================
 
 # 유산 → 종목
@@ -104,12 +104,19 @@ kg:excavatedFrom
     rdfs:domain kg:Heritage ;
     rdfs:range  kg:Site .
 
-# 유산 → 사찰 (Q4·C02 소속)
+# 유산 → 사찰·절터 (Q4·C02 소속). 명칭 …사/…사지/…암 → 사찰, 경주 남산 ○○곡/○○암 → 절터
 kg:partOfSite
     a owl:ObjectProperty ;
-    rdfs:label  "사찰에 속한다 (Q4·C02)" ;
+    rdfs:label  "사찰·절터에 속한다 (Q4·C02)" ;
     rdfs:domain kg:Heritage ;
     rdfs:range  kg:Site .
+
+# 유산 → 왕 (시대 칸에 왕 이름이 적힌 38건. 12/15 추가 — 4절의 foundedBy·completedBy 와 출처가 다름: 정형 칸)
+kg:datedToReign
+    a owl:ObjectProperty ;
+    rdfs:label  "시대 칸에 적힌 왕의 재위기 유산 (Q5·'○○왕 때')" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  kg:Person .
 
 
 # ============================================================
@@ -216,6 +223,20 @@ kg:location
     rdfs:label  "좌표 point (C03). 0·서울 좌표는 비움" ;
     rdfs:domain kg:Heritage .
 
+# 세기 (12/15 추가). '8세기' 글자 또는 괄호 안 연도에서 계산, 96건. '같은 8세기' 질문용
+kg:century
+    a owl:DatatypeProperty ;
+    rdfs:label  "세기 (시대 원문에서 계산, 96건)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  xsd:integer .
+
+# 읍·면·동 (12/15 추가). 소재지 칸에서 하나, 327건. '○○동 유산'·권역 질문용
+kg:district
+    a owl:DatatypeProperty ;
+    rdfs:label  "읍·면·동 (소재지에서, 327건)" ;
+    rdfs:domain kg:Heritage ;
+    rdfs:range  xsd:string .
+
 # --- 4-2. HeritageType ---------------------------------------
 
 # 유형 키 = 전체 경로 (같은 이름이 다른 단에 나오므로)
@@ -278,15 +299,16 @@ kg:name
         )
     ] .
 
-# 종류: Site는 고분/사찰, Event는 전쟁/반란/침입/통치/종교/근대
+# 종류: Site는 고분/사찰/절터, Person은 왕(정형에서 온 것) 등, Event는 전쟁/반란/침입/통치/종교/근대
 kg:kind
     a owl:DatatypeProperty ;
-    rdfs:label  "Site: 고분/사찰 · Event: 전쟁/반란/침입/통치/종교/근대" ;
+    rdfs:label  "Site: 고분/사찰/절터 · Person: 왕 … · Event: 전쟁/반란/침입/통치/종교/근대" ;
     rdfs:range  xsd:string ;
     rdfs:domain [
         a owl:Class ;
         owl:unionOf (
             kg:Site
+            kg:Person
             kg:Event
         )
     ] .
