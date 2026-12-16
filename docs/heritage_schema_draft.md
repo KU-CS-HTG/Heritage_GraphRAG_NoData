@@ -5,7 +5,7 @@
 
 | 파일 | 내용 |
 |---|---|
-| `heritage_ontology.ttl` | 클래스 8개, 관계 9개, 값 24개를 적은 온톨로지(Chunk·Activity 제외) |
+| `heritage_ontology.ttl` | 클래스 8개, 관계 10개, 값 24개를 적은 온톨로지(Chunk·Activity 제외) |
 | `heritage_schema.cypher` | 고유 제약, 인덱스, CSV → 관계 대응표, CQ 5개의 Cypher 질의 |
 | `heritage_schema_check.py` | `kg_helpers.py`로 coverage, 매핑, CSV 칸 이름 일치를 점검 |
 | `11_경주문화유산_스키마설계.ipynb` | 강의 노트북 11 방식의 설계 노트북(실행 결과 포함). 시대 롤백용 셀 3개가 `⚠️ 롤백 대상`으로 따로 있음 |
@@ -61,8 +61,10 @@
 (Heritage)-[:MANAGED_BY]->(Organization)
 (Heritage)-[:OWNED_BY]->(Organization)               // 소유자. 관리기관과 같은 이름이면 같은 노드
 (Heritage)-[:FROM_ERA]->(Era)                         // 시대를 못 정한 유산은 관계 없음(114건)
-(Heritage)-[:PART_OF_SITE {rule}]->(Site)              // 출토지·사찰 (77건)
-(Heritage)-[:MENTIONS_PERSON {role_est, in_name, evidence}]->(Person)
+(Heritage)-[:PART_OF_SITE {rule}]->(Site)              // 출토지·사찰·지구 (85건, 한 유산이 둘에 속할 수 있음)
+(Heritage)-[:MENTIONS_PERSON {role_est, role_type, in_reign, in_name, evidence}]->(Person)
+                                                       // role_type: build(건립·창건·완성)/tomb(유언·능묘)/mention(그 밖) · in_reign: build가 재위기 안인가
+(Heritage)-[:EVENT_PERSON {event_name, role_est, evidence}]->(Person)   // 같은 문장에 인물·사건이 함께 나온 유산을 인물과 이음(Q01 인물별)
 (Heritage)-[:MENTIONS_HERITAGE]->(Heritage)            // 본문에 다른 유산 이름이 통째로 나옴(36건)
 (Heritage)-[:RELATED_EVENT {role_est, evidence}]->(Event)   // 같은 문장에 인물·사건이 함께 나온 유산
 // 설명문 조각(Chunk)은 그래프에 없음: 그래프 밖(heritage_emb.npy)에서 k=4 검색 → 청크의 heritage_id로 Heritage 조회
@@ -80,7 +82,8 @@ flowchart LR
     H -->|OWNED_BY| O
     H -->|FROM_ERA| E[Era 시대]
     H -->|PART_OF_SITE| S[Site 유적]
-    H -->|"MENTIONS_PERSON<br/>role_est, in_name, evidence"| P[Person 인물]
+    H -->|"MENTIONS_PERSON<br/>role_est, role_type, in_reign"| P[Person 인물]
+    H -->|"EVENT_PERSON<br/>event_name, role_est"| P
     H -->|"RELATED_EVENT<br/>role_est, evidence"| V[Event 사건]
     H -->|MENTIONS_HERITAGE| H
 ```
@@ -102,13 +105,17 @@ flowchart LR
 
 ## 4. CQ가 데이터로 답이 나오는지 (전처리 CSV로 세어 본 기준값)
 
-| CQ | 경로 | 기준값 |
+우리 역량 질문은 Q01~Q05로 새로 정리했다(문장은 README 3장). 아래는 질문별 정답 경로와 기준값이다.
+
+| Q | 경로 | 기준값 |
 |---|---|---|
-| 1 | Heritage -RELATED_EVENT{의병}→ Event(임진·정유) | 8건: 4836, 7738, 7743, 7755, 10727, 13819, 13939, 14045. 앞서 정한 의병 정답 집합과 같습니다. |
-| 2 | Site(천마총·금관총) ← Heritage → 유형(유물), 관리기관 | 천마총 10건(장신구 7, 동물화 1, 석공예 1, 청동용구 1), 금관총 2건(장신구 2). 모두 국립경주박물관 관리입니다. |
-| 3 | Era(통일신라시대) ← Heritage → Designation | 102건: **보물 43, 사적 34, 국보 18, 시도유형문화유산 5, 문화유산자료 2**. 연대 추정 3건(보물 1·사적 2)을 빼면 99건(보물 42, 사적 32) — 롤백하면 이 값이 답이 됩니다 |
-| 4 | 문무왕(건립·창건) ∩ 신문왕(완성) → Site → 석탑 → 언급하는 유물 → 관리기관 | 감은사(감은사지 3249, 동·서 삼층석탑 343) → 서 삼층석탑 사리장엄구(473) → 국립경주박물관 |
-| 5 | Person(선덕여왕) ← Heritage | 20건. 앞서 정한 정답 집합 19건에 진덕여왕릉(3242)이 더해집니다. |
+| 1 | Heritage -EVENT_PERSON{event_name∈임진·정유, role_est:의병}→ Person, Heritage → Designation | 인물 9명·유산 8건: 김호(4836) · 최진립(7738·7755) · 최계종(7738·7755·10727) · 최봉천(7738·13819) · 이방린·권응수·박의장(7743) · 권복흥(13939) · 김석견(14045) |
+| 2 | Site(천마총·금관총·미추왕릉 지구) ← PART_OF_SITE ← Heritage(gcode_name=유물) → 종목, 관리기관 | 천마총 10 · 금관총 2 · 미추왕릉 지구 8(황남대총 6·토우장식 장경호·계림로 보검). 모두 국립경주박물관 |
+| 3 | Era(통일신라시대) ← FROM_ERA ← Heritage(gcode_name=유물) → MANAGED_BY, HAS_DESIGNATION | 합계 25건: 경주시 15 · 국립경주박물관 7 · 불국사 2 · 불국사박물관 1. 경주시가 아닌 기관 관리 유물 10건의 명칭. 연대 추정 1건(안압지 출토 금동판 불상 일괄)을 롤백하면 24건 |
+| 4 | 문무왕(건립·창건) ∩ 신문왕(완성) → Site → 석탑 ← MENTIONS_HERITAGE ← 유물 → MANAGED_BY | 감은사 → 석탑(343, 경주시) → 사리장엄구(473, 국립경주박물관) |
+| 5 | Heritage -MENTIONS_PERSON{role_type:build, in_reign:true}→ Person(선덕여왕) | 11건(모두 건립·창건): 330·331·2365·2420·3230·3233·13713·13776·18175·20516·22284 |
+
+공통 질문 C01~C05의 기준값은 `heritage_baseline.py`가 계산한다(변경 없음).
 
 ## 5. 설계 근거로 남긴 발견
 
@@ -134,6 +141,12 @@ flowchart LR
 | 11 | **CQ4가 이름 문자열에 기대는 부분** | 석탑을 `name CONTAINS '석탑'`으로, 유물을 본문에 석탑 이름이 나오는 것(`MENTIONS_HERITAGE`)으로 찾음 | 다른 사찰은 이름 규칙이 안 맞을 수 있음. 일반화하려면 유물-탑 관계를 따로 지정 |
 | 12 | **관계 이름과 라벨 영문 표기** | `FROM_ERA`, `MANAGED_BY` 등은 팀이 앞서 정한 이름을 따름. 나머지는 새로 지음 | 팀 설계와 이름을 맞출 것(예: `FOUNDED_BY`를 `MENTIONS_PERSON {role_est}`로 대체한 점) |
 | 13 | **키를 `heritage_id`(원본 `id`)로 한 것** | 청크·임베딩의 `heritage_id`와 같은 값 | `no`는 값으로만 남음. 문서에서 `no`로 인용하고 있어 둘을 함께 둠 |
+
+| 14 | **역할은 3분류 + 세부.** `role_type`(build/tomb/mention)을 더하고 세부 `role_est`는 유지 | build = 건립·창건·완성, tomb = 유언·능묘, mention = 사건·기록·문화·언급 | 세부 역할을 지우면 Q04('건립 시작'과 '완성'을 가름)가 풀리지 않는다 |
+| 15 | **재위기 판정 `in_reign`** | 선덕여왕(632~647)만 판정. 절→문장 순으로 ① 연도 ② '○○왕 N년' ③ '○○왕 때·재위' 를 본다. 시기 정보가 없으면 값 없음 | 다른 왕의 재위기를 `REIGNS`에 적으면 같은 방식으로 판정. 이 데이터의 선덕여왕 build 11건은 모두 재위기 |
+| 16 | **Q05의 기림사 계열 5건·분황사 당간지주** | 사찰의 창건 기록(선덕여왕 12년·3년)이라 재위기로 잡힘. 유산 자체는 조선·통일신라시대 | 유산 자체의 시대로 다시 거르려면 질의에 `Era` 조건을 더하고 기준값을 6건으로 줄임 |
+| 17 | **Q01의 인물 단위 관계 `EVENT_PERSON`** | `Heritage → Person {event_name, role_est, evidence}`(같은 문장에 인물·사건 동시 등장) | `Person → Event` 관계는 두지 않음 — 유산 정보를 잃어 스치듯 나온 유산까지 딸려 오기 때문 |
+| 18 | **'미추왕릉 지구' Site** | 설명문 "○○왕릉 지구" 규칙 + 황남대총 유물은 상위 유적으로 지구에 포함 | 황남대총 6건 중 5건이 설명문에 지구를 적고 1건(2308)은 상위 유적 규칙으로 들어감 |
 
 ### 결정된 것
 

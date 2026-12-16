@@ -2,7 +2,7 @@
   EXPAND_CYPHER  (노트북 5-2)  벡터가 찾은 유산 id에서 우리 그래프로 넓히는 질의
   SCHEMA_NOTES   (노트북 5-3)  Text2Cypher에 주는 보충 설명 — 스키마만 보고는 알 수 없는 값의 뜻·규칙
   EXAMPLES       (노트북 5-3)  Text2Cypher 예문(질문, Cypher) 3개 이하
-  OUR_CQ         (노트북 1-1)  우리 조 역량 질문 5개와 기대 답(README 3장의 질문·기준값과 같다)
+  OUR_CQ         (노트북 1-1)  우리 조 역량 질문 5개와 기대 답
 
 노트북에서 쓰는 법: 5-2·5-3 셀의 정의를 지우고 아래 한 줄로 바꾼다(노트북을 이 폴더에서 실행할 때).
     from heritage_graphrag_config import EXPAND_CYPHER, SCHEMA_NOTES, EXAMPLES, OUR_CQ
@@ -48,18 +48,27 @@ SCHEMA_NOTES = """
 - 기관 이름이 여러 모양으로 나뉘어 있다('불국사', '불국사박물관', '대한불교조계종 불국사' …). 정확히 모르면 org_name CONTAINS를 쓴다.
 
 [인물·사건·유적]
-- MENTIONS_PERSON은 설명문에 인물 이름이 나온다는 뜻이며, role_est는 추정한 역할: '건립·창건', '완성', '유언', '능묘', '사건', '기록·문화', '언급'.
+- MENTIONS_PERSON은 설명문에 인물 이름이 나온다는 뜻이며, role_est는 추정한 세부 역할: '건립·창건', '완성', '유언', '능묘', '사건', '기록·문화', '언급'.
+  role_type은 이를 묶은 기본 3분류다: 'build'(건립·창건·완성 = 인물이 짓거나 세우거나 완성한 유산), 'tomb'(유언·능묘), 'mention'(사건·기록·문화·언급).
+  '○○가 건립·창건·완성한 유산'은 role_type = 'build'로 찾고, '건립을 시작'은 role_est '건립·창건', '완성'은 role_est '완성'으로 가른다.
+  in_reign은 build 역할이 인물의 재위기에 일어난 일인지(true/false)다. 재위기를 적어 둔 왕(선덕여왕: 632~647)만 값이 있고, 시기 정보가 없으면 값이 없다.
+  '선덕여왕 재위기에 건립·창건·완성된 유산'은 role_type = 'build' AND in_reign = true. (유산 자체의 시대 칸으로 다시 거르지 않는다.)
   한 유산·한 인물에 역할이 둘 이상일 수 있다. evidence는 근거 문장. 인물은 사전에 있는 사람(신라 왕·장군·승려·의병 등 72명)만 있고, 이름은 '선덕여왕', '태종무열왕', '문무왕'처럼 왕호 그대로다.
-- RELATED_EVENT는 같은 문장에 인물과 사건이 함께 나온 유산과 사건을 잇고, role_est는 '의병', '순절·전사', '참전·공훈'. Event.event_name은 '임진왜란', '정유재란', '병자호란'.
-- PART_OF_SITE는 출토지·사찰. Site.site_name은 '천마총', '감은사'처럼 사찰은 '…사'로 통일돼 있다('…사지' 아님).
+  MENTIONS_PERSON에는 '의병' 역할이 없다. 의병은 아래 EVENT_PERSON·RELATED_EVENT에만 있다.
+- EVENT_PERSON은 같은 문장에 이 인물과 사건이 함께 나온 유산을 인물과 잇는다(방향: Heritage → Person). event_name은 '임진왜란'·'정유재란'·'병자호란', role_est는 '의병', '순절·전사', '참전·공훈'.
+  인물별로 묶거나 '인물마다 관련 유산'을 물으면 이 관계를 쓴다(인물 사이의 구분이 필요하므로 RELATED_EVENT가 아니다).
+- RELATED_EVENT는 같은 문장에 인물과 사건이 함께 나온 유산과 사건을 잇고(인물 구분 없음), role_est는 '의병', '순절·전사', '참전·공훈'. Event.event_name은 '임진왜란', '정유재란', '병자호란'.
+- PART_OF_SITE는 출토지·사찰. Site.site_name은 '천마총', '감은사'처럼 사찰은 '…사'로 통일돼 있다('…사지' 아님). 한 유산이 유적 둘에 속할 수 있다.
+  '미추왕릉 지구'는 황남대총 등 무덤이 모인 지구로, 그 안에서 나온 유물은 '황남대총'(이름)과 '미추왕릉 지구'(지구) 두 유적에 모두 속한다.
 - MENTIONS_HERITAGE는 한 유산의 설명문에 다른 유산 이름이 통째로 나온다는 뜻(방향: 언급하는 유산 → 언급된 유산, 예: 사리장엄구 → 석탑).
 """
 
 # ── 5-3 Text2Cypher 예문 — 공통·역량 질문과 다른 질문으로, 질의 모양 세 가지(집계·거리·2단계)를 하나씩 ─────────────
 EXAMPLES = [
-    ("국립경주박물관이 관리하는 유산을 유형의 큰 갈래(유물·유적건조물 등)별로 세어 줘",
-     """MATCH (h:Heritage:MP)-[:MANAGED_BY]->(:Organization:MP {org_name: '국립경주박물관'}), (h)-[:OF_TYPE]->(t:HeritageType:MP)
-RETURN t.gcode_name AS 큰갈래, count(DISTINCT h) AS 건수 ORDER BY 건수 DESC LIMIT 50"""),
+    ("병자호란 때 순절하거나 전사한 인물별로, 관련된 유산의 명칭을 알려줘",
+     """MATCH (h:Heritage:MP)-[r:EVENT_PERSON]->(p:Person:MP)
+WHERE r.event_name = '병자호란' AND r.role_est = '순절·전사'
+RETURN p.person_name AS 인물, collect(DISTINCT h.name) AS 유산 ORDER BY 인물 LIMIT 50"""),
     ("대릉원에서 직선거리 1km 안에 있는 사적은 무엇인가?",
      """MATCH (c:Heritage:MP) WHERE c.name CONTAINS '대릉원' AND c.location IS NOT NULL
 MATCH (h:Heritage:MP)-[:HAS_DESIGNATION]->(:Designation:MP {kind_name: '사적'})
@@ -74,21 +83,21 @@ RETURN e.era_name AS 시대, n AS 시대유산수, x.name AS 유산 ORDER BY 유
 
 
 # ── 1-1 우리 조 역량 질문 5개 — 숨은 질문을 받은 뒤에는 고치지 않는다 ─────────────
-# expect: 답을 어디서 찾을지 + 기준값(금요일 '우리 판정'의 기준). 질문 문장은 README 3장과 같다.
+# qtype: 질문 종류(집계 · 다중 홉 · 전역 · 국소 사실). expect: 답을 어디서 찾을지 + 기준값(금요일 '우리 판정'의 기준).
 OUR_CQ = [
-    {"id": "Q01",
-     "question": "임진왜란·정유재란 때 경주에서 의병으로 활동한 인물을 조명하는 특별전을 연다. 관련된 경주의 유산은 무엇이고 모두 몇 건인가?",
-     "expect": "Heritage -RELATED_EVENT{role_est:의병}→ Event(임진왜란·정유재란), 인물은 MENTIONS_PERSON{role_est:의병}. 8건: 4836, 7738, 7743, 7755, 10727, 13819, 13939, 14045"},
-    {"id": "Q02",
-     "question": "천마총·금관총 출토 유물 중 국립경주박물관이 관리하는 유산은 무엇이며, 출토지별·유형별로 몇 건인가?",
-     "expect": "Site(천마총·금관총) ← PART_OF_SITE ← Heritage → MANAGED_BY 국립경주박물관, OF_TYPE(gcode_name=유물). 천마총 10(장신구 7·동물화 1·석공예 1·청동용구 1), 금관총 2(장신구 2)"},
-    {"id": "Q03",
-     "question": "통일신라 시대 모든 문화유산을 종목별로 분류했을 때 종목별 문화유산 개수는 각각 몇 개인가?",
-     "expect": "Era(통일신라시대) ← FROM_ERA ← Heritage → HAS_DESIGNATION. 합계 102건: 보물 43·사적 34·국보 18·시도유형문화유산 5·문화유산자료 2 (연대 추정 3건 제외 시 99건)"},
-    {"id": "Q04",
-     "question": "문무왕이 건립을 시작하고 신문왕이 완성한 사찰은 무엇인가? 그 사찰 석탑에서 발견된 유물과 그 관리기관은 무엇인가?",
-     "expect": "MENTIONS_PERSON{건립·창건}문무왕 ∩ {완성}신문왕 → PART_OF_SITE 감은사 → 석탑(343) ← MENTIONS_HERITAGE ← 사리장엄구(473) → MANAGED_BY 국립경주박물관"},
-    {"id": "Q05",
-     "question": "선덕여왕 특별전을 연다. 선덕여왕과 관련된 유산은 무엇이고 모두 몇 건이며, 각 유산이 선덕여왕과 어떻게 연결되는가?",
-     "expect": "Heritage -MENTIONS_PERSON{role_est, evidence}→ Person(선덕여왕). 20건: 건립·창건 11, 능묘 3, 유언 2, 언급 2, 사건 2, 기록·문화 1 (역할 관계 합 21, 한 유산이 역할 둘)"},
+    {"id": "Q01", "qtype": "다중 홉",
+     "question": "임진왜란·정유재란 때 의병으로 활동한 인물을 조명하는 특별전을 연다. 인물마다 관련된 유산은 무엇이며, 그 종목은 각각 무엇인가?",
+     "expect": "Heritage -EVENT_PERSON{event_name:임진왜란·정유재란, role_est:의병}→ Person, Heritage -HAS_DESIGNATION→ Designation. 인물 9명·유산 8건: 김호(4836) · 최진립(7738·7755) · 최계종(7738·7755·10727) · 최봉천(7738·13819) · 이방린·권응수·박의장(7743) · 권복흥(13939) · 김석견(14045)"},
+    {"id": "Q02", "qtype": "다중 홉",
+     "question": "신라 고분 출토 유물 특별전을 연다. 천마총·금관총·미추왕릉 지구에서 출토된 유물을 출토지별로 묶어 종목과 관리기관을 알려줘.",
+     "expect": "Site(천마총·금관총·미추왕릉 지구) ← PART_OF_SITE ← Heritage(gcode_name=유물) → HAS_DESIGNATION, MANAGED_BY. 천마총 10건 · 금관총 2건 · 미추왕릉 지구 8건(황남대총 6·토우장식 장경호·계림로 보검), 모두 국립경주박물관 관리"},
+    {"id": "Q03", "qtype": "집계",
+     "question": "통일신라 특별전의 출품 협의 대상을 정리하려 한다. 시대가 통일신라인 유물(유형 분류 '유물')을 관리기관별로 묶어 종목별 건수와 합계를 알려 주고, 경주시가 아닌 기관이 관리하는 유물은 명칭도 알려줘.",
+     "expect": "Era(통일신라시대) ← FROM_ERA ← Heritage(gcode_name=유물) → MANAGED_BY, HAS_DESIGNATION. 합계 25건: 경주시 15(보물 14·국보 1) · 국립경주박물관 7(보물 5·국보 2) · 불국사 2(국보 2) · 불국사박물관 1(국보 1). 경주시가 아닌 기관 관리 유물 10건의 명칭"},
+    {"id": "Q04", "qtype": "다중 홉",
+     "question": "문무왕이 건립을 시작하고 신문왕이 완성한 사찰을 주제로 호국 사찰 특별전을 연다. 그 사찰은 무엇이고, 사찰 석탑에서 발견된 유물은 무엇이며, 석탑과 유물은 각각 어느 기관이 관리하는가?",
+     "expect": "MENTIONS_PERSON{건립·창건}문무왕 ∩ {완성}신문왕 → PART_OF_SITE 감은사 → 석탑(343, 관리 경주시) ← MENTIONS_HERITAGE ← 사리장엄구(473, 관리 국립경주박물관)"},
+    {"id": "Q05", "qtype": "국소 사실",
+     "question": "신라 최초의 여왕 선덕여왕을 주제로 특별전을 연다. 선덕여왕 재위기 때 건립, 창건, 완성된 문화유산들에는 무엇이 있는지 알려줘.",
+     "expect": "Heritage -MENTIONS_PERSON{role_type:build, in_reign:true}→ Person(선덕여왕). 11건: 분황사 모전석탑(330)·첨성대(331)·기림사 대적광전(2365)·기림사 소조비로자나삼불좌상(2420)·황룡사지(3230)·흥륜사지(3233)·기림사진남루(13713)·경주기림사소장유물(13776)·분황사지(18175)·분황사 당간지주(20516)·기림사 응진전(22284)"},
 ]

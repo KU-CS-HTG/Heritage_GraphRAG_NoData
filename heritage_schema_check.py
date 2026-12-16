@@ -11,7 +11,7 @@ O = Path(sys.argv[1] if len(sys.argv) > 1 else HERE / "out")
 onto, TXT = load_ontology(str(HERE / "heritage_ontology.ttl"))
 class_diagram(onto)
 needs={
- "CQ1":["kg:Heritage","kg:Event","kg:Person","kg:relatedEvent","kg:mentionsPerson","kg:eventName","kg:personName","kg:no","kg:name"],
+ "CQ1":["kg:Heritage","kg:Event","kg:Person","kg:relatedEvent","kg:eventPerson","kg:mentionsPerson","kg:eventName","kg:personName","kg:no","kg:name"],
  "CQ2":["kg:Heritage","kg:Site","kg:partOfSite","kg:siteName","kg:managedBy","kg:Organization","kg:orgName","kg:ofType","kg:HeritageType","kg:typeName","kg:gcodeName"],
  "CQ3":["kg:Heritage","kg:fromEra","kg:Era","kg:eraName","kg:hasDesignation","kg:Designation","kg:kindName","kg:eraBasis","kg:eraRaw"],
  "C01":["kg:Heritage","kg:bcodeName","kg:mcodeName","kg:hasDesignation","kg:Designation","kg:kindName","kg:name"],
@@ -23,7 +23,7 @@ needs={
 }
 missing,unused=coverage(onto,needs)
 KEYS={"Heritage":"heritage_id","Designation":"kind_name","HeritageType":"type_id","Organization":"org_id","Era":"era_id","Site":"site_id","Person":"person_id","Event":"event_id"}
-REL={"MENTIONS_PERSON":["role_est","in_name","evidence"],"RELATED_EVENT":["role_est","evidence"],"PART_OF_SITE":["rule"]}
+REL={"MENTIONS_PERSON":["role_est","role_type","in_reign","in_name","evidence"],"EVENT_PERSON":["event_name","role_est","evidence"],"RELATED_EVENT":["role_est","evidence"],"PART_OF_SITE":["rule"]}
 schema=schema_from_ontology(onto,KEYS,rel_props=REL)
 mapping_table(schema); print(); print("매핑 안 된 것:",schema["not_mapped"] or "없음")
 CSV={"Heritage":"heritages","Designation":"kinds","HeritageType":"types","Organization":"organizations","Era":"eras","Site":"sites","Person":"persons","Event":"events"}

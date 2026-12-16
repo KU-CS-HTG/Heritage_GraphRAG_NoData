@@ -21,3 +21,15 @@
 4. **질문별 Cypher 검증** — `heritage_verify.py`가 공통 질문 C01~C05와 역량 질문 CQ1~5의 Cypher(우리 노드만 잡도록 `:MP`)를 Neo4j에서 실행해 2단계 기준값(`baseline_common.json`, README 3장)과 자동으로 대조한다. 이 질의가 5단계 예문·노트의 '정답 Cypher'가 된다. C05는 시대별 개수 → 1위 시대의 유형별 개수 2단계 질의.
 5. **GraphRAG 조정(Text2Cypher 노트·예문, 그래프 확장)** — 세 가지를 `heritage_graphrag_config.py` 한 파일에 둔다(`EXPAND_CYPHER`, `SCHEMA_NOTES`, `EXAMPLES`). 노트북 5-2·5-3 셀에서 `from heritage_graphrag_config import …`로 가져다 쓰고, `heritage_verify.py`가 예문·확장 질의가 도는지 확인한다. `SCHEMA_NOTES`에 불교 유형 목록·시대 이름·"시대 관계 없는 유산 114건"·거리 계산 방법을 적고, 예문(공통·역량 질문이 아닌 질문으로 3개까지)을 쓰고, `EXPAND_CYPHER`를 우리 프로퍼티 이름(`person_name` 등)에 맞게 고친다. 벡터 검색과 답 생성은 스타터 고정 부분을 그대로 쓴다.
 6. **결과 비교와 보완** — 노트북으로 공통 5개·역량 5개를 실행해 3~4단계 기준값과 비교. 틀리면 노트·예문부터 고치고, 그래도 안 되면 스키마로 돌아간다. 숨은 질문을 받은 뒤에는 설계·적재·예문을 바꾸지 않는다.
+
+
+## 변경 이력 — 역량 질문 개정 (12/16)
+
+역량 질문 5개를 새 문장으로 바꾸면서 다음을 더했다. 공통 질문 C01~C05는 그대로다.
+
+| 바꾼 것 | 이유(질문) |
+|---|---|
+| `EVENT_PERSON {event_name, role_est, evidence}` — `Heritage → Person` | Q01 인물마다 관련 유산·종목 |
+| `MENTIONS_PERSON.role_type`(build/tomb/mention) + `in_reign` | Q05 선덕여왕 재위기에 건립·창건·완성된 유산 |
+| Site `미추왕릉 지구`(설명문 "○○왕릉 지구" + 황남대총 상위 유적) | Q02 출토지 3곳 |
+| 검증 질의·기준값(`heritage_verify.py`, `heritage_baseline.py`의 `CQ`), `SCHEMA_NOTES`·예문·`OUR_CQ`(`heritage_graphrag_config.py`) | Q01~Q05 전부 |

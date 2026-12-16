@@ -134,10 +134,42 @@ ROLE_RULES = [                                      # 위에서부터 처음 맞
 ]
 START_ROLE = "건립·창건"           # CQ4는 '건립 시작'을 이 역할로 읽는다(문무왕: 건립·창건, 신문왕: 완성)
 
+# 세부 역할(role_est)을 큰 3분류(role_type)로 묶는다 — 세부 역할은 그대로 두어 '건립 시작(건립·창건)'과 '완성'을 구분할 수 있다(Q4).
+#   build   : 건립·창건·완성  — 인물이 짓거나 세우거나 완성한 유산
+#   tomb    : 유언·능묘      — 인물의 무덤·유언과 관련된 유산
+#   mention : 그 밖(사건·기록·문화·언급) — 이름이 나오지만 짓거나 묻힌 관계는 아님
+ROLE_TYPE = {"건립·창건": "build", "완성": "build", "유언": "tomb", "능묘": "tomb",
+             "사건": "mention", "기록·문화": "mention", "언급": "mention"}
 
-def mention_roles(text: str, name: str, rx: re.Pattern) -> list[tuple[str, str]]:
-    """유산 한 건에서 한 인물의 (역할, 근거 문장) 목록. 이름에 인물이 있으면 '능묘'(왕릉 등)·'언급'을 더한다."""
-    found: dict[str, str] = {}
+# 재위기(왕이 다스린 해). build 역할이 이 기간에 일어난 일인지 판정하는 데 쓴다 — 여기에 적은 왕만 판정한다(없으면 in_reign은 비움).
+REIGNS = {"선덕여왕": (632, 647)}
+_YEAR = re.compile(r"(?<!\d)(\d{3,4})(?!\d)")
+_REIGN_RANGE = re.compile(r"재위\s*\d{3,4}\s*[∼~\-–]\s*\d{3,4}")       # '재위 632∼647'은 재위 기간 설명이라 건립 연도가 아니다
+
+
+def in_reign(person: str, clause: str, sentence: str) -> bool | None:
+    """build 역할이 인물의 재위기에 일어난 일인가. True / False / None(재위기를 모르거나 시기 정보가 없음).
+    절 → 문장 순으로 본다. ① 연도(예: 634, (643))가 있으면 재위기 안인지 ② '○○왕 N년'이면 즉위 N년째 ③ '○○왕 때'면 재위기."""
+    if person not in REIGNS:
+        return None
+    start, end = REIGNS[person]
+    alias = "|".join(map(re.escape, PERSONS[person][1]))
+    for text in (clause, sentence):
+        t = _REIGN_RANGE.sub("", text)
+        years = [int(y) for y in _YEAR.findall(t)]
+        for n in re.findall(rf"(?:{alias})\s*(\d{{1,2}})년", t):               # '선덕여왕 3년' → 634
+            years.append(start + int(n) - 1)
+        if years:
+            return any(start <= y <= end for y in years)
+        if re.search(rf"(?:{alias})(?:\s*\([^)]*\))?\s*(?:때|재위)", text):    # '선덕여왕(재위 632∼647) 때'
+            return True
+    return None
+
+
+def mention_roles(text: str, name: str, rx: re.Pattern, person: str | None = None) -> list[tuple[str, str, bool | None]]:
+    """유산 한 건에서 한 인물의 (역할, 근거 문장, 재위기 여부) 목록. 이름에 인물이 있으면 '능묘'(왕릉 등)·'언급'을 더한다.
+    재위기 여부(in_reign)는 build 역할(건립·창건·완성)에만 의미가 있다 — 같은 역할이 여러 번 나오면 재위기인 쪽을 남긴다."""
+    found: dict[str, tuple[str, bool | None]] = {}
     for sent in split_sentences(text):
         if not rx.search(sent):
             continue
@@ -148,12 +180,16 @@ def mention_roles(text: str, name: str, rx: re.Pattern) -> list[tuple[str, str]]
             hit = next((role for role, r in ROLE_RULES if (m := r.search(clause)) and not NEGATED.search(clause[m.end():m.end() + 12])), None)
             if hit is None and n_persons == 1:           # 절에 동사가 없고 문장에 인물이 한 명뿐이면 문장 전체로 본다
                 hit = next((role for role, r in ROLE_RULES if (m := r.search(sent)) and not NEGATED.search(sent[m.end():m.end() + 12])), None)
-            found.setdefault(hit or "언급", sent[:200])
+            role = hit or "언급"
+            reign = in_reign(person, clause, sent) if person and ROLE_TYPE[role] == "build" else None
+            old = found.get(role)
+            if old is None or (reign is True and old[1] is not True):
+                found[role] = (sent[:200], reign)
     if rx.search(name):
-        found.setdefault("능묘" if re.search(r"릉|묘", name) else "언급", name)
+        found.setdefault("능묘" if re.search(r"릉|묘", name) else "언급", (name, None))
     if len(found) > 1:
         found.pop("언급", None)                          # 구체적 역할이 있으면 '언급'은 지운다
-    return list(found.items())
+    return [(role, evid, reign) for role, (evid, reign) in found.items()]
 
 
 # ── CQ1 — 인물과 사건의 관계 ──────────────────────────────
@@ -206,6 +242,16 @@ def sites_from_name(name: str) -> list[tuple[str, str]]:
         if m and not NOT_SITE.search(t):
             out.append((m.group(1) + ("총" if m.group(2) == "총" else "사"), t))
     return out[:1]                                  # 이름 하나에 유적 하나(맨 앞 낱말)
+
+
+# Q2 — '미추왕릉 지구'처럼 무덤 떼를 묶는 지구. 설명문에 '○○왕릉 지구'가 나오면 그 지구도 출토지로 더한다(이름에 '…총'이 있어도 함께).
+DISTRICT = re.compile(r"([가-힣]{2,}왕릉)\s*지구")
+# 설명문이 '미추왕릉 지구에 있는 …무덤인 황남대총'이라고 밝힌 상위 유적 — 같은 무덤(황남대총)의 다른 유물이 지구를 적지 않았어도 지구에 넣는다.
+SITE_PARENT = {"황남대총": "미추왕릉 지구"}
+
+
+def sites_from_district(text: str) -> list[str]:
+    return list(dict.fromkeys(m.group(1) + " 지구" for m in DISTRICT.finditer(text)))
 
 
 def sites_from_text(text: str) -> list[str]:
@@ -291,7 +337,7 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
     orgs: dict[str, dict] = {}
     sites: dict[str, dict] = {}
     heritages = []
-    h_site, h_person, h_event, h_ref, h_owner = [], [], [], [], []
+    h_site, h_person, h_event, h_ref, h_owner, h_event_person = [], [], [], [], [], []
 
     for rec in raw:
         hid = rec["id"]                                  # 청크·임베딩의 heritage_id와 같은 값 — 벡터 검색과 그대로 잇는다
@@ -325,20 +371,28 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
 
         # 유적 — 이름 → 본문 순
         found = [(k, "이름") for k, _ in sites_from_name(name)] or [(k, "본문 출토") for k in sites_from_text(text)]
-        for site_name, rule in found:
+        found += [(k, "본문 지구") for k in sites_from_district(text)]
+        found += [(SITE_PARENT[k], "상위 유적") for k, _ in list(found) if k in SITE_PARENT]
+        site_rule: dict[str, str] = {}
+        for k, r in found:
+            site_rule.setdefault(k, r)                       # 같은 유적이 두 규칙에 걸리면 먼저 걸린 규칙을 남긴다
+        for site_name, rule in site_rule.items():
             sites.setdefault(site_name, {"site_id": f"S{len(sites) + 1:03d}", "site_name": site_name})
             h_site.append({"heritage_id": hid, "site_id": sites[site_name]["site_id"], "rule": rule})
 
         # 인물 · 사건
         for p, rx in PERSON_RX.items():
             if rx.search(name) or rx.search(text):
-                for role, evid in mention_roles(text, name, rx):
-                    h_person.append({"heritage_id": hid, "person_id": PERSON_ID[p], "role_est": role,
-                                     "in_name": bool(rx.search(name)), "evidence": evid})
+                for role, evid, reign in mention_roles(text, name, rx, p):
+                    h_person.append({"heritage_id": hid, "person_id": PERSON_ID[p], "role_est": role, "role_type": ROLE_TYPE[role],
+                                     "in_reign": reign, "in_name": bool(rx.search(name)), "evidence": evid})
         best: dict[str, tuple[str, str]] = {}                     # 사건 → (역할, 근거 문장). 유산·사건 하나에 한 줄
         for (p, e), (role, evid) in person_event_pairs(text).items():
             if e not in best or PRIORITY[role] < PRIORITY[best[e][0]]:
                 best[e] = (role, evid)
+            # Q1 — 인물별로 묶으려면 '이 유산에서 이 인물이 이 사건에서 이런 역할'이 필요하다(인물→사건만 이으면 스치듯 나온 유산까지 딸려 온다).
+            h_event_person.append({"heritage_id": hid, "person_id": PERSON_ID[p], "event_id": EVENT_ID[e], "event_name": e,
+                                   "role_est": role, "evidence": evid})
         for e, (role, evid) in best.items():
             h_event.append({"heritage_id": hid, "event_id": EVENT_ID[e], "role_est": role, "evidence": evid})
 
@@ -366,6 +420,7 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
         "heritage_owner": pd.DataFrame(h_owner),
         "heritage_person": pd.DataFrame(h_person),
         "heritage_event": pd.DataFrame(h_event),
+        "heritage_event_person": pd.DataFrame(h_event_person),
         "heritage_ref": pd.DataFrame(h_ref),
     }
     for name, df in tables.items():
@@ -388,7 +443,7 @@ def check(t: dict[str, pd.DataFrame]) -> None:
     print(f"CQ1 의병 유산 {ui.heritage_id.nunique()}건: {no(ui.heritage_id.unique())}")
 
     hs, sites_, orgs_ = t["heritage_site"], t["sites"], t["organizations"].set_index("org_id")
-    for site in ("천마총", "금관총"):
+    for site in ("천마총", "금관총", "미추왕릉 지구"):
         sid = sites_.loc[sites_.site_name == site, "site_id"].iloc[0]
         ids = hs[hs.site_id == sid].heritage_id
         adm = h.loc[ids, "org_id"].map(orgs_.org_name).value_counts().to_dict()

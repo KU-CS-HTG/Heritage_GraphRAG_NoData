@@ -29,6 +29,7 @@ kg:ownedBy         a owl:ObjectProperty ; rdfs:label "소유자(기관·개인)�
 kg:partOfSite      a owl:ObjectProperty ; rdfs:label "유적에 속한다·출토됐다" ; rdfs:domain kg:Heritage ; rdfs:range kg:Site .
 kg:mentionsPerson  a owl:ObjectProperty ; rdfs:label "본문에 인물이 나온다 [추정]" ; rdfs:domain kg:Heritage ; rdfs:range kg:Person .
 kg:mentionsHeritage a owl:ObjectProperty ; rdfs:label "본문에 다른 유산의 이름이 나온다" ; rdfs:domain kg:Heritage ; rdfs:range kg:Heritage .
+kg:eventPerson      a owl:ObjectProperty ; rdfs:label "본문에 이 인물이 사건과 함께 나온다 [추정] (인물별로 묶을 때)" ; rdfs:domain kg:Heritage ; rdfs:range kg:Person .
 kg:relatedEvent    a owl:ObjectProperty ; rdfs:label "본문에 사건이 인물과 함께 나온다 [추정]" ; rdfs:domain kg:Heritage ; rdfs:range kg:Event .
 
 # ── 값(데이터 속성) ───────────────────────────────────────
@@ -60,6 +61,10 @@ kg:eventId      a owl:DatatypeProperty ; rdfs:label "사건 키" ; rdfs:domain k
 kg:eventName    a owl:DatatypeProperty ; rdfs:label "사건 이름" ; rdfs:domain kg:Event ; rdfs:range xsd:string .
 
 # 관계에 붙는 값(RDF로는 못 적음 — schema_from_ontology의 rel_props로 준다):
-#   MENTIONS_PERSON {role_est, in_name, evidence}  역할 [추정] 건립·창건/완성/유언/능묘/사건/기록·문화/언급
+#   MENTIONS_PERSON {role_est, role_type, in_reign, in_name, evidence}
+#       role_est  세부 역할 [추정] 건립·창건/완성/유언/능묘/사건/기록·문화/언급
+#       role_type 기본 3분류: build(건립·창건·완성) / tomb(유언·능묘) / mention(사건·기록·문화·언급)
+#       in_reign  build 역할이 인물의 재위기에 일어난 일인가(true/false, 재위기를 적은 왕만·시기 정보가 있을 때만 값이 있음)
+#   EVENT_PERSON    {event_name, role_est, evidence}   같은 문장에 이 인물과 사건이 함께 나온 유산 [추정] — 인물별로 묶는 질문(Q01)
 #   RELATED_EVENT   {role_est, evidence}            같은 문장에 인물·사건이 함께 나온 유산 [추정] 의병/순절·전사/참전·공훈
 #   PART_OF_SITE    {rule}                          유적을 정한 규칙(이름/본문 출토)

@@ -43,7 +43,8 @@ RELS = [
     ("FROM_ERA", "heritages", "Era", "era_id", "era_id", [], []),
     ("OWNED_BY", "heritage_owner", "Organization", "org_id", "org_id", [], []),
     ("PART_OF_SITE", "heritage_site", "Site", "site_id", "site_id", ["rule"], []),
-    ("MENTIONS_PERSON", "heritage_person", "Person", "person_id", "person_id", ["in_name", "evidence"], ["role_est"]),
+    ("MENTIONS_PERSON", "heritage_person", "Person", "person_id", "person_id", ["role_type", "in_reign", "in_name", "evidence"], ["role_est"]),
+    ("EVENT_PERSON", "heritage_event_person", "Person", "person_id", "person_id", ["role_est", "evidence"], ["event_name"]),
     ("RELATED_EVENT", "heritage_event", "Event", "event_id", "event_id", ["role_est", "evidence"], []),
     ("MENTIONS_HERITAGE", "heritage_ref", "Heritage", "ref_heritage_id", "id", [], []),
 ]
@@ -172,7 +173,7 @@ def main(folder: str, reset: bool, dry: bool) -> None:
             end_col = col
         else:
             end_col = end_csv_col
-        rows = convert(rows, bools=("in_name",))
+        rows = convert(rows, bools=("in_name", "in_reign"))
         ident_map = ", ".join(f"{i}: r.{i}" for i in ident)
         sets = ", ".join(f"x.{p} = r.{p}" for p in props)
         end_match = f"(e:{end_label}:MP {{{end_key}: r.{end_col}}})"

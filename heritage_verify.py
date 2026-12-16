@@ -1,6 +1,6 @@
 """4~5단계 — 질문별 Cypher를 Neo4j에서 실행해 기준값과 대조하고, 5단계의 예문·그래프 확장 질의가 도는지 확인한다
   공통 질문 C01~C05(기준값: out/baseline_common.json — heritage_baseline.py가 만든다)
-  우리 역량 질문 CQ1~CQ5(기준값: 아래 EXPECT_CQ — README 3장의 값)
+  우리 역량 질문 CQ1~CQ5 = Q01~Q05(기준값: 같은 파일의 "CQ" 항목)
 실행:  python heritage_verify.py [CSV·기준값 폴더(기본 out)]
 접속 정보는 heritage_load.py와 같다(.env의 NEO4J_PASSWORD · NEO4J_URI · NEO4J_USER).
 이 질의들이 5단계(Text2Cypher 예문·보충 설명)와 최종 답의 '정답 Cypher'가 된다. 모든 노드는 우리 조 노드만 잡도록 :MP 라벨을 붙인다.
@@ -34,44 +34,42 @@ MATCH (h:Heritage:MP)-[:FROM_ERA]->(e:Era:MP)
 WITH e, count(h) AS n ORDER BY n DESC LIMIT 1
 MATCH (h:Heritage:MP)-[:FROM_ERA]->(e), (h)-[:OF_TYPE]->(t:HeritageType:MP)
 RETURN e.era_name AS 시대, n AS 시대_유산수, t.type_name AS 유형, count(h) AS 건수 ORDER BY 건수 DESC"""
+# ── 우리 역량 질문 Q01~Q05 (새 질문) — 기준값은 baseline_common.json의 "CQ" (heritage_baseline.py가 CSV로 센 값)
 Q["CQ1"] = """
-MATCH (h:Heritage:MP)-[:RELATED_EVENT {role_est: '의병'}]->(e:Event:MP)
-WHERE e.event_name IN ['임진왜란', '정유재란']
-OPTIONAL MATCH (h)-[:MENTIONS_PERSON {role_est: '의병'}]->(p:Person:MP)
-RETURN h.no AS no, h.name AS 명칭, collect(DISTINCT e.event_name) AS 사건, collect(DISTINCT p.person_name) AS 인물
-ORDER BY toInteger(h.no)"""
+MATCH (h:Heritage:MP)-[r:EVENT_PERSON {role_est: '의병'}]->(p:Person:MP)
+WHERE r.event_name IN ['임진왜란', '정유재란']
+MATCH (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
+RETURN p.person_name AS 인물, h.no AS no, h.name AS 유산, d.kind_name AS 종목, collect(DISTINCT r.event_name) AS 사건
+ORDER BY 인물, toInteger(h.no)"""
 Q["CQ2"] = """
-MATCH (s:Site:MP)<-[:PART_OF_SITE]-(h:Heritage:MP)-[:MANAGED_BY]->(:Organization:MP {org_name: '국립경주박물관'}),
-      (h)-[:OF_TYPE]->(t:HeritageType:MP {gcode_name: '유물'})
-WHERE s.site_name IN ['천마총', '금관총']
-RETURN s.site_name AS 출토지, t.type_name AS 유형, count(h) AS 건수 ORDER BY 출토지, 건수 DESC"""
+MATCH (s:Site:MP)<-[:PART_OF_SITE]-(h:Heritage:MP)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
+      (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
+WHERE s.site_name IN ['천마총', '금관총', '미추왕릉 지구']
+RETURN s.site_name AS 출토지, h.no AS no, h.name AS 유물, d.kind_name AS 종목, o.org_name AS 관리기관
+ORDER BY 출토지, toInteger(h.no)"""
 Q["CQ3"] = """
-MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {era_name: '통일신라시대'}), (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
-RETURN d.kind_name AS 종목, count(h) AS 건수 ORDER BY 건수 DESC"""
-Q["CQ3-원문"] = """
-MATCH (h:Heritage:MP {era_basis: '원문'})-[:FROM_ERA]->(:Era:MP {era_name: '통일신라시대'}), (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
-RETURN d.kind_name AS 종목, count(h) AS 건수 ORDER BY 건수 DESC"""
+MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {era_name: '통일신라시대'}), (h)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
+      (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
+RETURN o.org_name AS 관리기관, d.kind_name AS 종목, count(DISTINCT h) AS 건수 ORDER BY 관리기관, 종목"""
+Q["CQ3-명칭"] = """
+MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {era_name: '통일신라시대'}), (h)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
+      (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
+WHERE o.org_name <> '경주시'
+RETURN h.no AS no, h.name AS 유물, o.org_name AS 관리기관, d.kind_name AS 종목 ORDER BY toInteger(h.no)"""
 Q["CQ4"] = """
 MATCH (h:Heritage:MP)-[:MENTIONS_PERSON {role_est: '건립·창건'}]->(:Person:MP {person_name: '문무왕'}),
       (h)-[:MENTIONS_PERSON {role_est: '완성'}]->(:Person:MP {person_name: '신문왕'}),
       (h)-[:PART_OF_SITE]->(site:Site:MP)
 MATCH (tower:Heritage:MP)-[:PART_OF_SITE]->(site) WHERE tower.name CONTAINS '석탑'
+MATCH (tower)-[:MANAGED_BY]->(tower_org:Organization:MP)
 MATCH (relic:Heritage:MP)-[:MENTIONS_HERITAGE]->(tower), (relic)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
-      (relic)-[:MANAGED_BY]->(o:Organization:MP)
-RETURN DISTINCT site.site_name AS 사찰, tower.name AS 석탑, relic.no AS 유물no, relic.name AS 유물, o.org_name AS 관리기관"""
+      (relic)-[:MANAGED_BY]->(relic_org:Organization:MP)
+RETURN DISTINCT site.site_name AS 사찰, tower.name AS 석탑, tower_org.org_name AS 석탑관리기관, relic.no AS 유물no, relic.name AS 유물, relic_org.org_name AS 유물관리기관"""
 Q["CQ5"] = """
 MATCH (h:Heritage:MP)-[m:MENTIONS_PERSON]->(:Person:MP {person_name: '선덕여왕'})
-RETURN h.no AS no, h.name AS 명칭, collect(DISTINCT m.role_est) AS 역할 ORDER BY toInteger(h.no)"""
-
-# README 3장의 기준값 (우리 역량 질문)
-EXPECT_CQ = {
-    "CQ1": {"4836", "7738", "7743", "7755", "10727", "13819", "13939", "14045"},
-    "CQ2": {("천마총", "장신구"): 7, ("천마총", "동물화"): 1, ("천마총", "석공예"): 1, ("천마총", "청동용구"): 1, ("금관총", "장신구"): 2},
-    "CQ3": {"보물": 43, "사적": 34, "국보": 18, "시도유형문화유산": 5, "문화유산자료": 2},
-    "CQ3-원문": {"보물": 42, "사적": 32, "국보": 18, "시도유형문화유산": 5, "문화유산자료": 2},
-    "CQ4": ("감은사", "473", "국립경주박물관"),
-    "CQ5": (20, {"건립·창건": 11, "능묘": 3, "유언": 2, "언급": 2, "사건": 2, "기록·문화": 1}),   # (유산 수, 역할별 관계 수 — 한 유산이 역할을 둘 가질 수 있어 합은 21)
-}
+WHERE m.role_type = 'build' AND m.in_reign = true
+OPTIONAL MATCH (h)-[:FROM_ERA]->(e:Era:MP)
+RETURN h.no AS no, h.name AS 유산, collect(DISTINCT m.role_est) AS 역할, e.era_name AS 시대 ORDER BY toInteger(h.no)"""
 
 
 def main(folder: str) -> None:
@@ -97,7 +95,8 @@ def main(folder: str) -> None:
         summary.append((key, mark))
         print(f"{mark} {key}  {detail}")
 
-    for key in ["C01", "C02", "C03", "C04", "C05", "CQ1", "CQ2", "CQ3", "CQ3-원문", "CQ4", "CQ5"]:
+    cqb = base.get("CQ", {})
+    for key in ["C01", "C02", "C03", "C04", "C05", "CQ1", "CQ2", "CQ3", "CQ3-명칭", "CQ4", "CQ5"]:
         try:
             rows = results[key] = run(key)
         except Exception as e:                                  # 질의 문법 오류 등
@@ -116,24 +115,31 @@ def main(folder: str) -> None:
             check(key, (era == ref.get("top_era") and got == ref.get("types")) if ref else None,
                   f"최다 시대 {era}({rows[0]['시대_유산수'] if rows else 0}건) · 유형별 상위 {dict(list(got.items())[:5])}")
         elif key == "CQ1":
-            got = {str(r["no"]) for r in rows}
-            check(key, got == EXPECT_CQ[key], f"{len(got)}건 {sorted(got, key=int)}")
+            exp = {(p, str(no)) for p, hs in cqb.get("Q01", {}).get("by_person", {}).items() for no in hs}
+            got = {(r["인물"], str(r["no"])) for r in rows}
+            people = sorted({r["인물"] for r in rows})
+            check(key, got == exp if exp else None, f"인물 {len(people)}명 {people} · (인물, 유산) {len(got)}쌍 · 유산 {len({n for _, n in got})}건 (기준 {len(exp)}쌍)")
         elif key == "CQ2":
-            got = {(r["출토지"], r["유형"]): r["건수"] for r in rows}
-            check(key, got == EXPECT_CQ[key], f"{got}")
-        elif key in ("CQ3", "CQ3-원문"):
-            got = {r["종목"]: r["건수"] for r in rows}
-            check(key, got == EXPECT_CQ[key], f"합계 {sum(got.values())}건 {got}")
+            exp = {(s_, str(x[0]), x[2], x[3]) for s_, xs in cqb.get("Q02", {}).items() for x in xs}
+            got = {(r["출토지"], str(r["no"]), r["종목"], r["관리기관"]) for r in rows}
+            per = {s_: sum(1 for g in got if g[0] == s_) for s_ in ("천마총", "금관총", "미추왕릉 지구")}
+            check(key, got == exp if exp else None, f"출토지별 {per} (기준 { {s_: len(xs) for s_, xs in cqb.get('Q02', {}).items()} })")
+        elif key == "CQ3":
+            exp = {(o, k): n for o, ks in cqb.get("Q03", {}).get("by_org_kind", {}).items() for k, n in ks.items()}
+            got = {(r["관리기관"], r["종목"]): r["건수"] for r in rows}
+            check(key, got == exp if exp else None, f"합계 {sum(got.values())}건 (기준 {cqb.get('Q03', {}).get('total')}건) · 관리기관별 {sorted({o for o, _ in got})}")
+        elif key == "CQ3-명칭":
+            exp = {str(x[0]) for x in cqb.get("Q03", {}).get("non_city", [])}
+            got = {str(r["no"]) for r in rows}
+            check(key, got == exp if exp else None, f"경주시가 아닌 기관 관리 유물 {len(got)}건 (기준 {len(exp)}건)" + ("" if got == exp or not exp else f" · 차이 질의에만 {sorted(got - exp)} 기준에만 {sorted(exp - got)}"))
         elif key == "CQ4":
-            hit = [(r["사찰"], r["유물no"], r["관리기관"]) for r in rows]
-            exp = EXPECT_CQ[key]
-            check(key, any(h == exp for h in hit), f"{[(r['사찰'], r['석탑'], r['유물no'], r['유물'], r['관리기관']) for r in rows]}")
+            exp = {tuple(map(str, x)) for x in cqb.get("Q04", [])}
+            got = {(r["사찰"], r["석탑"], r["석탑관리기관"], str(r["유물no"]), r["유물"], r["유물관리기관"]) for r in rows}
+            check(key, got == exp if exp else None, f"{sorted(got)}")
         elif key == "CQ5":
-            from collections import Counter
-            roles = Counter(role for r in rows for role in r["역할"])
-            n, exp_roles = EXPECT_CQ[key]
-            multi = [(r["no"], r["역할"]) for r in rows if len(r["역할"]) > 1]
-            check(key, len(rows) == n and dict(roles) == exp_roles, f"유산 {len(rows)}건 · 역할별 {dict(roles)} · 역할이 둘 이상인 유산 {multi}")
+            exp = {str(x[0]) for x in cqb.get("Q05", {}).get("in_reign", [])}
+            got = {str(r["no"]) for r in rows}
+            check(key, got == exp if exp else None, f"재위기 건립·창건·완성 유산 {len(got)}건 (기준 {len(exp)}건): " + ", ".join(f"{r['no']} {r['유산']}({r['시대'] or '시대 없음'})" for r in rows))
 
     # ── 5단계: Text2Cypher 예문과 그래프 확장 질의가 실제로 도는지 (heritage_graphrag_config.py)
     print("\n── 5단계 확인 — 예문 Cypher와 그래프 확장")

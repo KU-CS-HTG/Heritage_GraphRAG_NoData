@@ -1,7 +1,7 @@
 """공통 질문 C01~C05의 기준값(정답 후보)을 전처리 CSV(out/*.csv)로 센다 — Neo4j 결과와 맞춰 볼 기준.
 실행: python heritage_baseline.py [전처리 출력 폴더(기본 out)] [원본 heritage_raw.json(선택)]
       (먼저 heritage_preprocess.py를 돌려 CSV를 만든다. 원본 경로를 주면 C01의 원본 분류 조합도 출력한다)
-결과는 화면에 출력하고 <폴더>/baseline_common.json 에도 저장한다.
+결과는 화면에 출력하고 <폴더>/baseline_common.json 에도 저장한다(공통 질문 C01~C05와 우리 역량 질문 CQ=Q01~Q05).
 '[확인]'으로 시작하는 줄은 정답이 아니라 기준값이 틀렸을 가능성을 점검하는 보조 출력이다.
 ⚠ 아래 BUDDHIST_RX(불교 유형 판정)와 거리 기준은 사람이 확인해야 하는 가정이다. 출력의 '불교로 본 유형'과 '제외한 유형'을 꼭 읽어 본다.
 """
@@ -32,6 +32,71 @@ def haversine_m(lat1, lon1, lat2, lon2) -> float:
 
 def rd(folder: Path, name: str) -> pd.DataFrame:
     return pd.read_csv(folder / f"{name}.csv", encoding="utf-8-sig", dtype={"heritage_id": str, "no": str})
+
+
+def cq_baseline(f: Path, H: pd.DataFrame, T: pd.DataFrame, O: pd.DataFrame, E: pd.DataFrame, P: pd.DataFrame) -> dict:
+    """우리 역량 질문 Q01~Q05(README·heritage_graphrag_config.OUR_CQ)의 기준값 — heritage_verify.py가 이 값과 대조한다."""
+    cq: dict = {}
+    hh = (H if "gcode_name" in H.columns else H.merge(T[["type_id", "gcode_name"]], on="type_id", how="left")).set_index("heritage_id")
+    hh["org"] = hh.org_id.map(O.set_index("org_id").org_name)
+    hh["era"] = hh.era_id.map(E.set_index("era_id").era_name)
+    pname = P.set_index("person_id").person_name
+    print("\n══ 우리 역량 질문 기준값")
+
+    # Q01 의병 인물별 관련 유산과 종목(임진왜란·정유재란)
+    ep = rd(f, "heritage_event_person")
+    ep = ep[(ep.role_est == "의병") & ep.event_name.isin(["임진왜란", "정유재란"])]
+    q1 = {}
+    for r in ep.itertuples():
+        q1.setdefault(pname[r.person_id], {})[hh.loc[r.heritage_id, "no"]] = [hh.loc[r.heritage_id, "name"], hh.loc[r.heritage_id, "kind_name"]]
+    print(f"Q01 인물 {len(q1)}명 · 유산 {ep.heritage_id.nunique()}건")
+    for person, hs in q1.items():
+        print(f"  {person}: " + ", ".join(f"{no} {v[0]}[{v[1]}]" for no, v in sorted(hs.items(), key=lambda x: int(x[0]))))
+    cq["Q01"] = {"by_person": q1, "heritage_count": int(ep.heritage_id.nunique()), "rows": sum(len(v) for v in q1.values())}
+
+    # Q02 천마총·금관총·미추왕릉 지구 출토 유물 — 출토지별 종목·관리기관
+    S, HS = rd(f, "sites").set_index("site_id").site_name, rd(f, "heritage_site")
+    q2 = {}
+    for site in ("천마총", "금관총", "미추왕릉 지구"):
+        ids = HS[HS.site_id.map(S) == site].heritage_id
+        x = hh.loc[ids][hh.loc[ids].gcode_name == "유물"]
+        q2[site] = [[r.no, r.name, r.kind_name, r.org] for r in x.sort_values("no", key=lambda c: c.astype(int)).itertuples()]
+        print(f"Q02 {site} 유물 {len(x)}건 · 종목 {x.kind_name.value_counts().to_dict()} · 관리기관 {x.org.value_counts().to_dict()}")
+    cq["Q02"] = q2
+
+    # Q03 통일신라 유물 — 관리기관별 종목별 건수, 합계, 경주시가 아닌 기관이 관리하는 유물 명칭
+    x = hh[(hh.era == "통일신라시대") & (hh.gcode_name == "유물")]
+    ct = {o: g.kind_name.value_counts().to_dict() for o, g in x.groupby("org")}
+    other = [[r.no, r.name, r.org, r.kind_name] for r in x[x.org != "경주시"].sort_values("no", key=lambda c: c.astype(int)).itertuples()]
+    print(f"Q03 통일신라 유물 {len(x)}건 · 관리기관별 {ct} · 경주시 아닌 기관 {len(other)}건")
+    cq["Q03"] = {"total": len(x), "by_org_kind": ct, "non_city": other}
+
+    # Q04 문무왕 건립 시작 ∩ 신문왕 완성 → 사찰 → 석탑·유물과 각 관리기관
+    hp, ref = rd(f, "heritage_person"), rd(f, "heritage_ref")
+    pid = {v: k for k, v in pname.items()}
+    start = set(hp[(hp.person_id == pid["문무왕"]) & (hp.role_est == "건립·창건")].heritage_id)
+    done = set(hp[(hp.person_id == pid["신문왕"]) & (hp.role_est == "완성")].heritage_id)
+    sites_of = HS[HS.heritage_id.isin(start & done)].site_id.unique()
+    q4 = []
+    for sid in sites_of:
+        for tid in HS[HS.site_id == sid].heritage_id:
+            if "석탑" not in hh.loc[tid, "name"]:
+                continue
+            for rid in ref[ref.ref_heritage_id == tid].heritage_id:
+                if hh.loc[rid, "gcode_name"] == "유물":
+                    q4.append([S[sid], hh.loc[tid, "name"], hh.loc[tid, "org"], hh.loc[rid, "no"], hh.loc[rid, "name"], hh.loc[rid, "org"]])
+    print(f"Q04 {q4}")
+    cq["Q04"] = q4
+
+    # Q05 선덕여왕 재위기에 건립·창건·완성된 유산 (역할 3분류 build + 재위기 여부 in_reign)
+    sd = hp[(hp.person_id == pid["선덕여왕"]) & (hp.role_type == "build")]
+    flag = sd.in_reign.astype(str)                             # CSV의 True/False가 불리언으로 읽히므로 글자로 맞춘다
+    in_r = sd[flag == "True"]
+    q5 = [[hh.loc[h, "no"], hh.loc[h, "name"], ("" if pd.isna(hh.loc[h, "era"]) else hh.loc[h, "era"]), ", ".join(sorted(set(g.role_est)))] for h, g in in_r.groupby("heritage_id")]
+    q5.sort(key=lambda r: int(r[0]))
+    print(f"Q05 선덕여왕 build {sd.heritage_id.nunique()}건 중 재위기 {in_r.heritage_id.nunique()}건 · 재위기 아님 {int((flag == 'False').sum())} · 시기 불명 {int(sd.in_reign.isna().sum())}")
+    cq["Q05"] = {"in_reign": q5, "not_in_reign": int((flag == "False").sum()), "unknown": int(sd.in_reign.isna().sum())}
+    return cq
 
 
 def main(folder: str, raw_path: str | None = None) -> None:
@@ -161,6 +226,8 @@ def main(folder: str, raw_path: str | None = None) -> None:
         print(f"    [확인] {top}의 분류 2단(bcode_name)별: {bc.to_dict()}")
         out.setdefault("C05", {})[label] = {"era_counts": cnt.to_dict(), "top_era": top, "types": t.to_dict(), "gcode": g.to_dict()}
     print(f"  (시대 관계가 없는 유산 {int(H.era_id.isna().sum())}건은 센 대상이 아님)")
+
+    out["CQ"] = cq_baseline(f, H, T, O, E, P)
 
     (f / "baseline_common.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     print(f"\n저장 → {f / 'baseline_common.json'}")
