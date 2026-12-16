@@ -35,67 +35,75 @@ def rd(folder: Path, name: str) -> pd.DataFrame:
 
 
 def cq_baseline(f: Path, H: pd.DataFrame, T: pd.DataFrame, O: pd.DataFrame, E: pd.DataFrame, P: pd.DataFrame) -> dict:
-    """우리 역량 질문 Q01~Q05(README·heritage_graphrag_config.OUR_CQ)의 기준값 — heritage_verify.py가 이 값과 대조한다."""
+    """우리 역량 질문 Q01~Q05(heritage_graphrag_config.OUR_CQ)의 기준값 — heritage_verify.py가 이 값과 대조한다."""
     cq: dict = {}
     hh = (H if "gcode_name" in H.columns else H.merge(T[["type_id", "gcode_name"]], on="type_id", how="left")).set_index("heritage_id")
     hh["org"] = hh.org_id.map(O.set_index("org_id").org_name)
     hh["era"] = hh.era_id.map(E.set_index("era_id").era_name)
     pname = P.set_index("person_id").person_name
+    pid = {v: k for k, v in pname.items()}
+    ename = rd(f, "events").set_index("event_id").event_name
+    S, HS = rd(f, "sites").set_index("site_id").site_name, rd(f, "heritage_site")
+    nsort = lambda c: c.astype(int)
     print("\n══ 우리 역량 질문 기준값")
 
-    # Q01 의병 인물별 관련 유산과 종목(임진왜란·정유재란)
-    ep = rd(f, "heritage_event_person")
-    ep = ep[(ep.role_est == "의병") & ep.event_name.isin(["임진왜란", "정유재란"])]
-    q1 = {}
-    for r in ep.itertuples():
-        q1.setdefault(pname[r.person_id], {})[hh.loc[r.heritage_id, "no"]] = [hh.loc[r.heritage_id, "name"], hh.loc[r.heritage_id, "kind_name"]]
-    print(f"Q01 인물 {len(q1)}명 · 유산 {ep.heritage_id.nunique()}건")
-    for person, hs in q1.items():
-        print(f"  {person}: " + ", ".join(f"{no} {v[0]}[{v[1]}]" for no, v in sorted(hs.items(), key=lambda x: int(x[0]))))
-    cq["Q01"] = {"by_person": q1, "heritage_count": int(ep.heritage_id.nunique()), "rows": sum(len(v) for v in q1.values())}
+    # Q01 의병(임진·정유)으로 참여한 인물(PARTICIPATED_IN) → 그 인물을 기리거나(COMMEMORATES) 확정 역할(MENTIONS_PERSON.role)로 잇는 유산과 종목
+    pi = rd(f, "person_event")
+    ui = pi[(pi.role == "의병") & pi.event_id.map(ename).isin(["임진왜란", "정유재란"])]
+    people = set(ui.person_id)
+    cm, hp = rd(f, "heritage_commemorates"), rd(f, "heritage_person")
+    links = pd.concat([cm[cm.person_id.isin(people)][["heritage_id", "person_id"]].assign(via="COMMEMORATES"),
+                       hp[hp.person_id.isin(people) & hp.role.notna()][["heritage_id", "person_id", "role"]].assign(via="MENTIONS_PERSON.role")])
+    q1: dict = {}
+    for r in links.itertuples():
+        q1.setdefault(pname[r.person_id], {})[hh.loc[r.heritage_id, "no"]] = [hh.loc[r.heritage_id, "name"], hh.loc[r.heritage_id, "kind_name"], r.via]
+    print(f"Q01 의병 참여 인물 {len(people)}명 · PARTICIPATED_IN {len(ui)}줄 · 관련 유산 {links.heritage_id.nunique()}건 · (인물, 유산) {sum(len(v) for v in q1.values())}쌍")
+    for person, hs in sorted(q1.items()):
+        print(f"  {person}: " + ", ".join(f"{no} {v[0]}[{v[1]}·{v[2]}]" for no, v in sorted(hs.items(), key=lambda x: int(x[0]))))
+    cq["Q01"] = {"people": sorted(pname[x] for x in people), "participated": len(ui), "by_person": q1,
+                 "heritage_count": int(links.heritage_id.nunique()), "pairs": sum(len(v) for v in q1.values())}
 
     # Q02 천마총·금관총·미추왕릉 지구 출토 유물 — 출토지별 종목·관리기관
-    S, HS = rd(f, "sites").set_index("site_id").site_name, rd(f, "heritage_site")
     q2 = {}
     for site in ("천마총", "금관총", "미추왕릉 지구"):
         ids = HS[HS.site_id.map(S) == site].heritage_id
         x = hh.loc[ids][hh.loc[ids].gcode_name == "유물"]
-        q2[site] = [[r.no, r.name, r.kind_name, r.org] for r in x.sort_values("no", key=lambda c: c.astype(int)).itertuples()]
+        q2[site] = [[r.no, r.name, r.kind_name, r.org] for r in x.sort_values("no", key=nsort).itertuples()]
         print(f"Q02 {site} 유물 {len(x)}건 · 종목 {x.kind_name.value_counts().to_dict()} · 관리기관 {x.org.value_counts().to_dict()}")
     cq["Q02"] = q2
 
     # Q03 통일신라 유물 — 관리기관별 종목별 건수, 합계, 경주시가 아닌 기관이 관리하는 유물 명칭
     x = hh[(hh.era == "통일신라시대") & (hh.gcode_name == "유물")]
     ct = {o: g.kind_name.value_counts().to_dict() for o, g in x.groupby("org")}
-    other = [[r.no, r.name, r.org, r.kind_name] for r in x[x.org != "경주시"].sort_values("no", key=lambda c: c.astype(int)).itertuples()]
+    other = [[r.no, r.name, r.org, r.kind_name] for r in x[x.org != "경주시"].sort_values("no", key=nsort).itertuples()]
     print(f"Q03 통일신라 유물 {len(x)}건 · 관리기관별 {ct} · 경주시 아닌 기관 {len(other)}건")
     cq["Q03"] = {"total": len(x), "by_org_kind": ct, "non_city": other}
 
-    # Q04 문무왕 건립 시작 ∩ 신문왕 완성 → 사찰 → 석탑·유물과 각 관리기관
-    hp, ref = rd(f, "heritage_person"), rd(f, "heritage_ref")
-    pid = {v: k for k, v in pname.items()}
-    start = set(hp[(hp.person_id == pid["문무왕"]) & (hp.role_est == "건립·창건")].heritage_id)
-    done = set(hp[(hp.person_id == pid["신문왕"]) & (hp.role_est == "완성")].heritage_id)
-    sites_of = HS[HS.heritage_id.isin(start & done)].site_id.unique()
+    # Q04 FOUNDED_BY(문무왕) ∩ COMPLETED_BY(신문왕) → 사찰 → 같은 사찰의 석탑과 유물(유형 '유물') → 각 관리기관
+    fb, cb = rd(f, "heritage_founded_by"), rd(f, "heritage_completed_by")
+    start = set(fb[fb.person_id == pid["문무왕"]].heritage_id)
+    done = set(cb[cb.person_id == pid["신문왕"]].heritage_id)
     q4 = []
-    for sid in sites_of:
-        for tid in HS[HS.site_id == sid].heritage_id:
-            if "석탑" not in hh.loc[tid, "name"]:
-                continue
-            for rid in ref[ref.ref_heritage_id == tid].heritage_id:
-                if hh.loc[rid, "gcode_name"] == "유물":
-                    q4.append([S[sid], hh.loc[tid, "name"], hh.loc[tid, "org"], hh.loc[rid, "no"], hh.loc[rid, "name"], hh.loc[rid, "org"]])
+    for sid in HS[HS.heritage_id.isin(start & done)].site_id.unique():
+        members = HS[HS.site_id == sid].heritage_id
+        towers = [t for t in members if "석탑" in hh.loc[t, "name"] and hh.loc[t, "gcode_name"] == "유적건조물"]
+        relics = [r_ for r_ in members if hh.loc[r_, "gcode_name"] == "유물"]
+        for t in towers:
+            for r_ in relics:
+                q4.append([S[sid], hh.loc[t, "name"], hh.loc[t, "org"], hh.loc[r_, "no"], hh.loc[r_, "name"], hh.loc[r_, "org"]])
     print(f"Q04 {q4}")
     cq["Q04"] = q4
 
-    # Q05 선덕여왕 재위기에 건립·창건·완성된 유산 (역할 3분류 build + 재위기 여부 in_reign)
-    sd = hp[(hp.person_id == pid["선덕여왕"]) & (hp.role_type == "build")]
-    flag = sd.in_reign.astype(str)                             # CSV의 True/False가 불리언으로 읽히므로 글자로 맞춘다
-    in_r = sd[flag == "True"]
-    q5 = [[hh.loc[h, "no"], hh.loc[h, "name"], ("" if pd.isna(hh.loc[h, "era"]) else hh.loc[h, "era"]), ", ".join(sorted(set(g.role_est)))] for h, g in in_r.groupby("heritage_id")]
-    q5.sort(key=lambda r: int(r[0]))
-    print(f"Q05 선덕여왕 build {sd.heritage_id.nunique()}건 중 재위기 {in_r.heritage_id.nunique()}건 · 재위기 아님 {int((flag == 'False').sum())} · 시기 불명 {int(sd.in_reign.isna().sum())}")
-    cq["Q05"] = {"in_reign": q5, "not_in_reign": int((flag == "False").sum()), "unknown": int(sd.in_reign.isna().sum())}
+    # Q05 선덕여왕 재위기(REIGN_CONTEXT)에 건립·창건된 유산 — Heritage 출발 줄과 Site 출발 줄
+    rc = rd(f, "reign_context")
+    sd = rc[(rc.person_id == pid["선덕여왕"]) & rc.kind.isin(["건립", "창건"])]
+    hr = sd[sd.source_label == "Heritage"]
+    q5 = sorted(([hh.loc[r.source_id, "no"], hh.loc[r.source_id, "name"], r.kind, "" if pd.isna(r.year) else str(int(float(r.year))),
+                  "" if pd.isna(hh.loc[r.source_id, "era"]) else hh.loc[r.source_id, "era"]] for r in hr.itertuples()), key=lambda x: int(x[0]))
+    q5_site = sorted([[S[r.source_id], r.kind, "" if pd.isna(r.year) else str(int(float(r.year)))] for r in sd[sd.source_label == "Site"].itertuples()])
+    events = int(((rc.person_id == pid["선덕여왕"]) & (rc.kind == "사건")).sum())
+    print(f"Q05 선덕여왕 재위기 건립·창건 유산 {len(q5)}건 · 절(Site) {[x[0] for x in q5_site]} · (참고) 사건 {events}건")
+    cq["Q05"] = {"heritages": q5, "sites": q5_site, "events": events}
     return cq
 
 

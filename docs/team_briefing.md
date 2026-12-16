@@ -9,7 +9,7 @@
 | 항목 | 내용 |
 |---|---|
 | 한 일 | 팀 회의 결정(Chunk·Activity 제외)을 반영하고, 스타터의 **공통 질문 5개**와 **우리 역량 질문 5개**에 모두 답하도록 스키마·적재·질의를 만들었다 |
-| 스키마 | 클래스 8개, 관계 10개 (main 시점: 클래스 8개, 관계 8개). 역량 질문을 새 5개로 바꾸면서 `EVENT_PERSON`·`role_type`·`in_reign`·Site '미추왕릉 지구'를 더했다(아래 5장 이전 결과는 이전 질문 기준) |
+| 스키마 | 클래스 8개, 관계 15개 (main 시점: 관계 8개). 12/16 관계 전면 개편으로 인물 관계를 `COMMEMORATES`·`TOMB_OF`·`FOUNDED_BY`·`COMPLETED_BY`·`REIGN_CONTEXT`·`POSTHUMOUS_CONTEXT`·`PARTICIPATED_IN` 등으로 나누고 `MENTIONS_HERITAGE`·`EVENT_PERSON`·`role_type`·`in_reign`을 뺐다(아래 5장 이전 결과는 개편 전 기준, 재적재·재검증 필요) |
 | 그래프 규모 | 노드 650 · 관계 2,109 (모든 노드에 `MP` 라벨) |
 | 결과 | **10개 질문 모두 기준값과 일치** (아래 5장). 단 C05는 LLM이 만든 질의에 흠이 있어 건수 하나가 다름 |
 | 검증 방법 | 질문마다 정답 Cypher와 기준값(pandas로 센 값)을 만들어 `heritage_verify.py`로 자동 대조 |
@@ -80,9 +80,16 @@ flowchart LR
     H -->|OWNED_BY| O
     H -->|FROM_ERA| E[Era 시대]
     H -->|PART_OF_SITE| S[Site 유적]
-    H -->|"MENTIONS_PERSON<br/>role_est, evidence"| P[Person 인물]
-    H -->|"RELATED_EVENT<br/>role_est, evidence"| V[Event 사건]
-    H -->|MENTIONS_HERITAGE| H
+    H -->|"MENTIONS_PERSON<br/>role, role_est"| P[Person 인물]
+    H -->|COMMEMORATES| P
+    H -->|TOMB_OF| P
+    H -->|FOUNDED_BY| P
+    H -->|COMPLETED_BY| P
+    H -->|"REIGN_CONTEXT<br/>kind, year"| P
+    S -->|REIGN_CONTEXT| P
+    H -->|POSTHUMOUS_CONTEXT| P
+    P -->|"PARTICIPATED_IN<br/>role, area"| V[Event 사건]
+    H -->|RELATED_EVENT| V
 ```
 
 ### 공통 질문 때문에 더한 것 (taegyu에서)
@@ -128,7 +135,7 @@ C01은 유형 이름의 낱말(탑·불상 …)로 판정하면 **120건**, 원�
 ## 6. 알려진 한계 — 솔직하게
 
 1. **C05의 Cypher에 LLM이 `h.name CONTAINS '경주'`를 임의로 붙였다.** 질문이 "경주 유산 가운데…"로 시작해서 생긴 일로 보인다. 이름에 "경주"가 없는 유산(안압지 출토 금동판 불상 등)이 빠져 불상이 14건이 됐을 가능성이 크다. 최다 시대(통일신라)와 최다 유형(탑 26건)은 영향이 없었다. → `SCHEMA_NOTES`에 "모든 유산이 경주 유산이므로 이름의 '경주'로 거르지 않는다"를 **추가했다(재실행 검증 전)**. 노트에 넣은 뒤 질문 10개를 다시 돌려 기준값과 같은지 확인해야 한다.
-2. **Q04는 답은 맞지만 Cypher가 정답 경로를 쓰지 않았다.** 정답 경로는 `석탑 ← MENTIONS_HERITAGE ← 사리장엄구`인데, LLM은 같은 사찰(`PART_OF_SITE`) 소속 유산을 폭넓게 가져왔다(3행). 숨은 질문에서 같은 방식이 틀릴 수 있다.
+2. **Q04는 답은 맞지만 Cypher가 정답 경로를 쓰지 않았다.** (개편 전 기준) 정답 경로는 `석탑 ← MENTIONS_HERITAGE ← 사리장엄구`였다. 개편 후에는 같은 Site의 유물(`PART_OF_SITE` + 유물)이 정식 경로다. 당시 LLM은 같은 사찰 소속 유산을 폭넓게 가져왔다(3행). 숨은 질문에서 같은 방식이 틀릴 수 있다.
 3. **Q01·Q05는 첫 시도에서 Cypher 검증(EXPLAIN)에 걸려 두 번째에 성공했다.** 최대 3번까지 재시도하는 구조라 현재는 통과하지만 안정적이라고 보기는 어렵다.
 4. **C03: 좌표가 없는 유산 63건은 거리 계산이 안 된다.** 대부분 박물관 소장 유물·문서이고, 동부동 소재 3건(경주부 관아건물·산구의원·동부동은행나무)은 실제 거리를 확인하지 못했다. 좌표가 없는 유산은 출제 쪽에서도 계산하지 못했을 가능성이 높아 12건을 정답으로 봤다.
 5. **인물·역할은 사전과 낱말 규칙이라 틀릴 수 있다.** 인물 사전은 72명뿐이다. 박의장(경주판관)이 '의병'으로 붙는 알려진 오류가 있다. 설명문에서 추정한 값은 `_est`와 근거 문장(`evidence`)을 함께 둔다.
@@ -162,3 +169,20 @@ python heritage_verify.py out                                  # 기준값과 �
 ```
 
 `_data/`와 `out/`, `.env`는 저장소에 없습니다. 각자 로컬에 두세요. Neo4j는 이 프로젝트 전용 컨테이너를 따로 만들어 쓰는 것을 권합니다(다른 프로젝트와 섞이지 않도록 `MP` 라벨을 붙였고, `python heritage_load.py out --reset`은 `MP` 노드만 지웁니다).
+
+## 변경 이력 — 관계 전면 개편 (12/16)
+
+팀 관계표(이미지 2장)를 반영했다. `MENTIONS_HERITAGE`는 뺐고, 앞 개정에서 더했던 `EVENT_PERSON`·`role_type`·`in_reign`은 새 관계로 대체돼 제거했다.
+
+| 관계 | 건수 | 비고 |
+|---|---|---|
+| `COMMEMORATES` | 17 | 표의 보강 대상(용산서원→최진립, 단계서당→권복흥) 포함 |
+| `MENTIONS_PERSON {role, role_est}` | 306 | `role`은 근거 확정 3건(김호 고택·최진립 유품·최계종 별장) |
+| `TOMB_OF` | 30 | 표는 선덕여왕릉 예시, 우리는 왕릉 전체 |
+| `FOUNDED_BY` / `COMPLETED_BY` | 4 / 3 | 표는 2건(감은사지→문무왕·신문왕), 성덕대왕신종→혜공왕이 규칙으로 추가됨 |
+| `REIGN_CONTEXT` | 16 | Heritage 13 + Site 3(기림사·분황사·흥륜사). kind: 창건 12·건립 2·사건 2 |
+| `POSTHUMOUS_CONTEXT` | 2 | 이름은 제안 |
+| `PARTICIPATED_IN` | 14 | 의병 임진·정유 10건 |
+| `RELATED_EVENT` | 16 | 사건 5개(비담의 난·백제군 침입 추가) |
+
+Q01은 인물 7명·유산 10건(신도비·정려비 포함)으로 바뀌었고, Q04의 석탑→유물은 '같은 Site의 유물'로 이어진다. 새 Cypher는 Neo4j에서 아직 실행해 보지 않았다.

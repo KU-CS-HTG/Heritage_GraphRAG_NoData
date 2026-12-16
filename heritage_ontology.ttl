@@ -28,9 +28,15 @@ kg:fromEra         a owl:ObjectProperty ; rdfs:label "시대에 속한다(묶음
 kg:ownedBy         a owl:ObjectProperty ; rdfs:label "소유자(기관·개인)가 소유한다" ; rdfs:domain kg:Heritage ; rdfs:range kg:Organization .
 kg:partOfSite      a owl:ObjectProperty ; rdfs:label "유적에 속한다·출토됐다" ; rdfs:domain kg:Heritage ; rdfs:range kg:Site .
 kg:mentionsPerson  a owl:ObjectProperty ; rdfs:label "본문에 인물이 나온다 [추정]" ; rdfs:domain kg:Heritage ; rdfs:range kg:Person .
-kg:mentionsHeritage a owl:ObjectProperty ; rdfs:label "본문에 다른 유산의 이름이 나온다" ; rdfs:domain kg:Heritage ; rdfs:range kg:Heritage .
-kg:eventPerson      a owl:ObjectProperty ; rdfs:label "본문에 이 인물이 사건과 함께 나온다 [추정] (인물별로 묶을 때)" ; rdfs:domain kg:Heritage ; rdfs:range kg:Person .
-kg:relatedEvent    a owl:ObjectProperty ; rdfs:label "본문에 사건이 인물과 함께 나온다 [추정]" ; rdfs:domain kg:Heritage ; rdfs:range kg:Event .
+kg:commemorates    a owl:ObjectProperty ; rdfs:label "유산이 인물을 기린다(서원·사당·비 등) [추정]" ; rdfs:domain kg:Heritage ; rdfs:range kg:Person .
+kg:tombOf          a owl:ObjectProperty ; rdfs:label "유산은 인물의 무덤이다(이름이 '…릉'·'…묘')" ; rdfs:domain kg:Heritage ; rdfs:range kg:Person .
+kg:foundedBy       a owl:ObjectProperty ; rdfs:label "인물이 건립을 시작했다(실제 건립한 사람) [추정]" ; rdfs:domain kg:Heritage ; rdfs:range kg:Person .
+kg:completedBy     a owl:ObjectProperty ; rdfs:label "인물이 완성했다 [추정]" ; rdfs:domain kg:Heritage ; rdfs:range kg:Person .
+kg:reignContext    a owl:ObjectProperty ; rdfs:label "인물의 재위기에 일어난 일이다(창건한 사람이 아니라 창건 시기의 왕). 출발은 유산 또는 유적 [추정]" ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( kg:Heritage kg:Site ) ] ; rdfs:range kg:Person .
+kg:posthumousContext a owl:ObjectProperty ; rdfs:label "재위기도 무덤도 아닌 사후의 연결(유언 등) [추정]" ; rdfs:domain kg:Heritage ; rdfs:range kg:Person .
+kg:participatedIn  a owl:ObjectProperty ; rdfs:label "인물이 사건에 참여했다 [추정]" ; rdfs:domain kg:Person ; rdfs:range kg:Event .
+kg:relatedEvent    a owl:ObjectProperty ; rdfs:label "본문에 사건이 나온다 [추정]" ; rdfs:domain kg:Heritage ; rdfs:range kg:Event .
 
 # ── 값(데이터 속성) ───────────────────────────────────────
 kg:heritageId   a owl:DatatypeProperty ; rdfs:label "유산 키(원본 id. 그래프 밖 청크·임베딩의 heritage_id와 같아 이 값으로 잇는다)" ; rdfs:domain kg:Heritage ; rdfs:range xsd:string .
@@ -61,10 +67,12 @@ kg:eventId      a owl:DatatypeProperty ; rdfs:label "사건 키" ; rdfs:domain k
 kg:eventName    a owl:DatatypeProperty ; rdfs:label "사건 이름" ; rdfs:domain kg:Event ; rdfs:range xsd:string .
 
 # 관계에 붙는 값(RDF로는 못 적음 — schema_from_ontology의 rel_props로 준다):
-#   MENTIONS_PERSON {role_est, role_type, in_reign, in_name, evidence}
-#       role_est  세부 역할 [추정] 건립·창건/완성/유언/능묘/사건/기록·문화/언급
-#       role_type 기본 3분류: build(건립·창건·완성) / tomb(유언·능묘) / mention(사건·기록·문화·언급)
-#       in_reign  build 역할이 인물의 재위기에 일어난 일인가(true/false, 재위기를 적은 왕만·시기 정보가 있을 때만 값이 있음)
-#   EVENT_PERSON    {event_name, role_est, evidence}   같은 문장에 이 인물과 사건이 함께 나온 유산 [추정] — 인물별로 묶는 질문(Q01)
-#   RELATED_EVENT   {role_est, evidence}            같은 문장에 인물·사건이 함께 나온 유산 [추정] 의병/순절·전사/참전·공훈
-#   PART_OF_SITE    {rule}                          유적을 정한 규칙(이름/본문 출토)
+#   MENTIONS_PERSON      {role, role_est, evidence}     role=근거로 확정한 역할(고택·별장·유품, 3건), role_est=규칙으로 추정한 역할(건립·창건/완성/유언/능묘/사건/기록·문화/언급)
+#   COMMEMORATES         {evidence}                     예) 용산서원 → 최진립(향사), 단계서당 → 권복흥(사당)
+#   FOUNDED_BY           {evidence}                     예) 감은사지 → 문무왕
+#   COMPLETED_BY         {evidence}                     예) 감은사지 → 신문왕(682년 완성)
+#   REIGN_CONTEXT        {kind, year, evidence}         kind=건립/창건/사건. 출발이 Site일 수 있다(절이 재위기에 창건된 경우)
+#   POSTHUMOUS_CONTEXT   {kind, evidence}               예) 사천왕사지·낭산 일원 → 선덕여왕(유언)
+#   PARTICIPATED_IN      {role, area, evidence, source_id}  role=의병/순절·전사/참전·공훈, area=설명문에 적힌 활동지, source_id=근거 유산 id
+#   RELATED_EVENT        {evidence}
+#   PART_OF_SITE         {rule}                          유적을 정한 규칙(이름/본문 출토/본문 지구/상위 유적)

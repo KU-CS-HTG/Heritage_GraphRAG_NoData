@@ -31,7 +31,7 @@
 | 1 | 임진왜란·정유재란 때 경주에서 의병으로 활동한 인물을 조명하는 특별전을 연다. 관련 유산은? | 유산, 사건, 인물, 인물의 활동 역할(의병) |
 | 2 | 천마총·금관총에서 출토된 유물 중 국립경주박물관이 관리하는 유산을 출토지별·유형별로 분류해 줘. | 유산, 출토지, 유형, 관리기관 |
 | 3 | 통일신라 시대 모든 문화유산을 종목별로 분류했을 때 종목별 문화유산 개수는 각각 몇 개인가? | 유산, 시대(묶음), 종목 |
-| 4 | 문무왕이 건립을 시작하고 신문왕이 완성한 사찰은? 그 석탑에서 발견된 유물과 관리기관은? | 인물 역할(건립 시작, 완성), 사찰, 석탑, 유물, 관리기관 |
+| 4 | 문무왕 FOUNDED_BY ∩ 신문왕 COMPLETED_BY → Site → 석탑(이름에 '석탑') · 같은 Site의 유물 → MANAGED_BY | 감은사 → 석탑(343, 경주시) → 사리장엄구(473, 국립경주박물관) |
 | 5 | 선덕여왕 특별전: 재위기의 사건·업적과 관련된 유산을 선정하고 각 유산이 선덕여왕과 어떻게 연결되는지 설명하는 계획 | 인물, 유산, 연결 방식(역할), 근거 문장 |
 
 `cq_lint` 기준으로 보면 CQ1·CQ5는 "답이 이름·숫자로 나오는 말(몇·가장·어느·어떤)"이 없어 걸릴 가능성이 큽니다. 노트북처럼 "관련 유산은 모두 몇 건이고 무엇인가?" 식으로 답의 모양을 드러내게 다듬으면 좋습니다(→ 6장 확인 6).
@@ -62,15 +62,19 @@
 (Heritage)-[:OWNED_BY]->(Organization)               // 소유자. 관리기관과 같은 이름이면 같은 노드
 (Heritage)-[:FROM_ERA]->(Era)                         // 시대를 못 정한 유산은 관계 없음(114건)
 (Heritage)-[:PART_OF_SITE {rule}]->(Site)              // 출토지·사찰·지구 (85건, 한 유산이 둘에 속할 수 있음)
-(Heritage)-[:MENTIONS_PERSON {role_est, role_type, in_reign, in_name, evidence}]->(Person)
-                                                       // role_type: build(건립·창건·완성)/tomb(유언·능묘)/mention(그 밖) · in_reign: build가 재위기 안인가
-(Heritage)-[:EVENT_PERSON {event_name, role_est, evidence}]->(Person)   // 같은 문장에 인물·사건이 함께 나온 유산을 인물과 이음(Q01 인물별)
-(Heritage)-[:MENTIONS_HERITAGE]->(Heritage)            // 본문에 다른 유산 이름이 통째로 나옴(36건)
-(Heritage)-[:RELATED_EVENT {role_est, evidence}]->(Event)   // 같은 문장에 인물·사건이 함께 나온 유산
+(Heritage)-[:MENTIONS_PERSON {role, role_est, evidence}]->(Person)   // role: 근거로 확정(고택·유품·별장 3건), role_est: 규칙 추정
+(Heritage)-[:COMMEMORATES {evidence}]->(Person)        // 제향·추모·사당 등으로 기리는 대상(17건)
+(Heritage)-[:TOMB_OF]->(Person)                        // 능·묘의 주인(30건)
+(Heritage)-[:FOUNDED_BY {evidence}]->(Person)          // 건립·창건 주체(4건)
+(Heritage)-[:COMPLETED_BY {evidence}]->(Person)        // 완성 주체(3건)
+(Heritage|Site)-[:REIGN_CONTEXT {kind, year, evidence}]->(Person)   // 재위기에 일어난 일. kind: 건립·창건·사건 (Heritage 13 + Site 3)
+(Heritage)-[:POSTHUMOUS_CONTEXT {kind, evidence}]->(Person)         // 사후 유언 관련(2건). 이름은 제안
+(Person)-[:PARTICIPATED_IN {role, area, evidence, source_id}]->(Event)   // 사건 참여(14건). area는 설명용 속성
+(Heritage)-[:RELATED_EVENT {evidence}]->(Event)        // 설명문에 사건이 나오는 유산(16건)
 // 설명문 조각(Chunk)은 그래프에 없음: 그래프 밖(heritage_emb.npy)에서 k=4 검색 → 청크의 heritage_id로 Heritage 조회
 ```
 
-구조도 — 모든 관계가 `Heritage`에서 시작하고, `MENTIONS_HERITAGE`만 자기 자신으로 돌아온다.
+구조도 — 대부분 `Heritage`에서 시작하고, `REIGN_CONTEXT`는 `Site`에서도, `PARTICIPATED_IN`은 `Person`에서 시작한다.
 `MANAGED_BY`와 `OWNED_BY`는 같은 `Organization` 노드로 들어가는 두 갈래다. (적재된 그래프에서는 모든 노드에 `MP` 라벨이 함께 붙고, 유산 키는 `id`로 들어간다.)
 
 ```mermaid
@@ -82,10 +86,16 @@ flowchart LR
     H -->|OWNED_BY| O
     H -->|FROM_ERA| E[Era 시대]
     H -->|PART_OF_SITE| S[Site 유적]
-    H -->|"MENTIONS_PERSON<br/>role_est, role_type, in_reign"| P[Person 인물]
-    H -->|"EVENT_PERSON<br/>event_name, role_est"| P
-    H -->|"RELATED_EVENT<br/>role_est, evidence"| V[Event 사건]
-    H -->|MENTIONS_HERITAGE| H
+    H -->|"MENTIONS_PERSON<br/>role, role_est"| P[Person 인물]
+    H -->|COMMEMORATES| P
+    H -->|TOMB_OF| P
+    H -->|FOUNDED_BY| P
+    H -->|COMPLETED_BY| P
+    H -->|"REIGN_CONTEXT<br/>kind, year"| P
+    S -->|REIGN_CONTEXT| P
+    H -->|POSTHUMOUS_CONTEXT| P
+    P -->|"PARTICIPATED_IN<br/>role, area"| V[Event 사건]
+    H -->|RELATED_EVENT| V
 ```
 
 | 클래스 | 키 | 값 |
@@ -109,11 +119,11 @@ flowchart LR
 
 | Q | 경로 | 기준값 |
 |---|---|---|
-| 1 | Heritage -EVENT_PERSON{event_name∈임진·정유, role_est:의병}→ Person, Heritage → Designation | 인물 9명·유산 8건: 김호(4836) · 최진립(7738·7755) · 최계종(7738·7755·10727) · 최봉천(7738·13819) · 이방린·권응수·박의장(7743) · 권복흥(13939) · 김석견(14045) |
+| 1 | Person -PARTICIPATED_IN{role:의병}→ Event(임진·정유) ; Heritage -COMMEMORATES / MENTIONS_PERSON{role}→ Person ; Heritage → Designation | 의병 인물 9명, 연결 유산 10건(인물 7명): 김호(4836) · 최계종(7738) · 최진립(7755·10727·20581·20582) · 최봉천(13819) · 이방린(7743) · 권복흥(13939) · 김석견(14045). 권응수·박의장은 연결 유산 없음 |
 | 2 | Site(천마총·금관총·미추왕릉 지구) ← PART_OF_SITE ← Heritage(gcode_name=유물) → 종목, 관리기관 | 천마총 10 · 금관총 2 · 미추왕릉 지구 8(황남대총 6·토우장식 장경호·계림로 보검). 모두 국립경주박물관 |
 | 3 | Era(통일신라시대) ← FROM_ERA ← Heritage(gcode_name=유물) → MANAGED_BY, HAS_DESIGNATION | 합계 25건: 경주시 15 · 국립경주박물관 7 · 불국사 2 · 불국사박물관 1. 경주시가 아닌 기관 관리 유물 10건의 명칭. 연대 추정 1건(안압지 출토 금동판 불상 일괄)을 롤백하면 24건 |
-| 4 | 문무왕(건립·창건) ∩ 신문왕(완성) → Site → 석탑 ← MENTIONS_HERITAGE ← 유물 → MANAGED_BY | 감은사 → 석탑(343, 경주시) → 사리장엄구(473, 국립경주박물관) |
-| 5 | Heritage -MENTIONS_PERSON{role_type:build, in_reign:true}→ Person(선덕여왕) | 11건(모두 건립·창건): 330·331·2365·2420·3230·3233·13713·13776·18175·20516·22284 |
+| 4 | 문무왕 FOUNDED_BY ∩ 신문왕 COMPLETED_BY → Site → 석탑(이름에 '석탑') · 같은 Site의 유물 → MANAGED_BY | 감은사 → 석탑(343, 경주시) → 사리장엄구(473, 국립경주박물관) |
+| 5 | (Heritage 또는 Site) -REIGN_CONTEXT{kind∈건립·창건}→ Person(선덕여왕) | Heritage 11건: 330·331·2365·2420·3230·3233·13713·13776·18175·20516·22284 + Site 기림사·분황사·흥륜사. 사건 kind 2건(부산성·명활성)은 RELATED_EVENT로도 연결 |
 
 공통 질문 C01~C05의 기준값은 `heritage_baseline.py`가 계산한다(변경 없음).
 
@@ -138,14 +148,14 @@ flowchart LR
 | 8 | **의병 역할의 오류** | 같은 문장에 "의병"이 있으면 사전 속 의병·무신 모두에게 '의병'을 붙임 | 박의장(경주판관)이 '의병'으로 붙음. 사람 단위 구분이 필요하면 인물별 정답을 수동으로 지정 |
 | 9 | **CQ5의 진덕여왕릉(3242)과 보리사마애석불(7668)** | 둘 다 역할 "언급"이라 역할로는 구분이 안 됨 | 진덕여왕릉만 빼려면 수동 제외 목록이 필요(앞 문서에서도 판단 사항이었음) |
 | 10 | **Site 추출 규칙(…총·…사지·…사로 끝나는 이름)** | 29곳을 만들고 본문 규칙('○○총에서 출토')은 한 번도 쓰이지 않음 | `sites.csv`를 보고 빠진 유적(이름에 없는 출토지)·잘못 묶인 것을 확인 |
-| 11 | **CQ4가 이름 문자열에 기대는 부분** | 석탑을 `name CONTAINS '석탑'`으로, 유물을 본문에 석탑 이름이 나오는 것(`MENTIONS_HERITAGE`)으로 찾음 | 다른 사찰은 이름 규칙이 안 맞을 수 있음. 일반화하려면 유물-탑 관계를 따로 지정 |
+| 11 | **CQ4가 이름 문자열에 기대는 부분** | 석탑을 `name CONTAINS '석탑'`으로 찾고, 유물은 같은 Site의 `gcode_name='유물'`로 찾음(`MENTIONS_HERITAGE` 제거) | 다른 사찰에는 일반화가 약함 |
 | 12 | **관계 이름과 라벨 영문 표기** | `FROM_ERA`, `MANAGED_BY` 등은 팀이 앞서 정한 이름을 따름. 나머지는 새로 지음 | 팀 설계와 이름을 맞출 것(예: `FOUNDED_BY`를 `MENTIONS_PERSON {role_est}`로 대체한 점) |
 | 13 | **키를 `heritage_id`(원본 `id`)로 한 것** | 청크·임베딩의 `heritage_id`와 같은 값 | `no`는 값으로만 남음. 문서에서 `no`로 인용하고 있어 둘을 함께 둠 |
 
-| 14 | **역할은 3분류 + 세부.** `role_type`(build/tomb/mention)을 더하고 세부 `role_est`는 유지 | build = 건립·창건·완성, tomb = 유언·능묘, mention = 사건·기록·문화·언급 | 세부 역할을 지우면 Q04('건립 시작'과 '완성'을 가름)가 풀리지 않는다 |
-| 15 | **재위기 판정 `in_reign`** | 선덕여왕(632~647)만 판정. 절→문장 순으로 ① 연도 ② '○○왕 N년' ③ '○○왕 때·재위' 를 본다. 시기 정보가 없으면 값 없음 | 다른 왕의 재위기를 `REIGNS`에 적으면 같은 방식으로 판정. 이 데이터의 선덕여왕 build 11건은 모두 재위기 |
-| 16 | **Q05의 기림사 계열 5건·분황사 당간지주** | 사찰의 창건 기록(선덕여왕 12년·3년)이라 재위기로 잡힘. 유산 자체는 조선·통일신라시대 | 유산 자체의 시대로 다시 거르려면 질의에 `Era` 조건을 더하고 기준값을 6건으로 줄임 |
-| 17 | **Q01의 인물 단위 관계 `EVENT_PERSON`** | `Heritage → Person {event_name, role_est, evidence}`(같은 문장에 인물·사건 동시 등장) | `Person → Event` 관계는 두지 않음 — 유산 정보를 잃어 스치듯 나온 유산까지 딸려 오기 때문 |
+| 14 | **인물 관계를 목적별로 분리(팀 관계표 반영).** `FOUNDED_BY`·`COMPLETED_BY`·`TOMB_OF`·`COMMEMORATES`·`REIGN_CONTEXT`·`POSTHUMOUS_CONTEXT`·`PARTICIPATED_IN` | `role_type`·`in_reign`·`EVENT_PERSON`·`MENTIONS_HERITAGE`는 제거 | 이름·속성은 팀과 확정 |
+| 15 | **재위기 `REIGN_CONTEXT {kind, year}`** | 선덕여왕(632~647)만 판정. 시기 정보가 없으면 만들지 않음(‘재위기 아님’ 사례는 이 데이터에 0건) | 다른 왕도 판정하려면 `REIGNS`에 추가 |
+| 16 | **Q05의 기림사 계열 5건·분황사 당간지주** | 사찰의 창건 기록(선덕여왕 12년·3년)이라 재위기로 잡힘. 유산 자체는 조선·통일신라시대 | 유산 자체의 시대로 다시 거르려면 질의에 `Era` 조건을 더하고 기준값을 6건으로 줄임 | 이제 Site 수준 `REIGN_CONTEXT`(기림사·분황사·흥륜사)로도 표현됨.
+| 17 | **Q01의 인물 단위 관계 `PARTICIPATED_IN`** | `Person → Event {role, area, evidence, source_id}`, `area`는 설명용 속성(필터 아님) | 인물→유산은 `COMMEMORATES`·`MENTIONS_PERSON{role}`로 잇는다 |
 | 18 | **'미추왕릉 지구' Site** | 설명문 "○○왕릉 지구" 규칙 + 황남대총 유물은 상위 유적으로 지구에 포함 | 황남대총 6건 중 5건이 설명문에 지구를 적고 1건(2308)은 상위 유적 규칙으로 들어감 |
 
 ### 결정된 것

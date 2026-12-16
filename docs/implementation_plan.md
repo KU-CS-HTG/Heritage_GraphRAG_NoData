@@ -33,3 +33,7 @@
 | `MENTIONS_PERSON.role_type`(build/tomb/mention) + `in_reign` | Q05 선덕여왕 재위기에 건립·창건·완성된 유산 |
 | Site `미추왕릉 지구`(설명문 "○○왕릉 지구" + 황남대총 상위 유적) | Q02 출토지 3곳 |
 | 검증 질의·기준값(`heritage_verify.py`, `heritage_baseline.py`의 `CQ`), `SCHEMA_NOTES`·예문·`OUR_CQ`(`heritage_graphrag_config.py`) | Q01~Q05 전부 |
+
+## 변경 이력 — 관계 전면 개편 (12/16, 위 개정을 대체)
+
+위 표의 `EVENT_PERSON`·`role_type`·`in_reign`은 제거됐다. 대신 `COMMEMORATES`·`TOMB_OF`·`FOUNDED_BY`·`COMPLETED_BY`·`REIGN_CONTEXT`(Heritage·Site)·`POSTHUMOUS_CONTEXT`·`PARTICIPATED_IN`을 두고, `MENTIONS_HERITAGE`도 뺐다. 관계는 15개, 사건은 5개. 자세한 건수는 `docs/team_briefing.md` 끝의 표.

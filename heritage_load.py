@@ -9,7 +9,8 @@
 - MERGE라 몇 번 돌려도 같은 그래프가 된다(관계도 MERGE).
 - Heritage 키는 id(원본 id, 청크·임베딩의 heritage_id와 같은 값) — 벡터 검색에서 그래프로 건너가는 다리.
   목록 번호 no는 값으로 두고 인덱스를 건다. 다른 노드는 CSV 열 이름 그대로(person_id·person_name …).
-- MENTIONS_PERSON은 (유산, 인물, role_est)마다 한 개 — 한 유산에서 한 사람이 역할을 여러 개 가질 수 있다.
+- MENTIONS_PERSON은 (유산, 인물, role_est)마다 한 개 — 한 유산에서 한 사람이 역할을 여러 개 가질 수 있다. role(확정)은 사람이 확인한 3건에만 있다.
+- REIGN_CONTEXT는 출발이 유산(Heritage)일 수도 절(Site)일 수도 있다 — 같은 이름의 관계를 출발 라벨별로 나눠 적재한다.
 - 적재가 끝나면 노드·관계 수를 CSV 줄 수와 대조한다.
 """
 import os
@@ -34,41 +35,67 @@ CONSTRAINTS = [("Heritage", "id")] + [(label, key) for label, _, key, _, _ in NO
 INDEXES = [("Heritage", "no"), ("Person", "person_name"), ("Site", "site_name"), ("Organization", "org_name"),
            ("Era", "era_name")]
 
-# 관계: (이름, CSV, 끝 노드 라벨, CSV의 끝 노드 열, 끝 노드의 키, 관계 속성 열, MERGE 때 관계를 구분하는 속성)
-# 시작은 모두 Heritage(CSV의 heritage_id → 노드의 id)
+# 관계: (이름, CSV, 시작 라벨, CSV의 시작 열, 시작 키, 끝 라벨, CSV의 끝 열, 끝 키, 관계 속성 열, MERGE 때 관계를 구분하는 속성, 행 거르기(열, 값))
+# 유산 표(heritages)의 칸 하나가 관계 하나가 되는 것은 '열'을 그 칸으로 적는다.
+H_ = ("Heritage", "heritage_id", "id")                                   # 시작이 유산인 경우(CSV의 heritage_id → 노드의 id)
 RELS = [
-    ("HAS_DESIGNATION", "heritages", "Designation", "kind_name", "kind_name", [], []),
-    ("OF_TYPE", "heritages", "HeritageType", "type_id", "type_id", [], []),
-    ("MANAGED_BY", "heritages", "Organization", "org_id", "org_id", [], []),
-    ("FROM_ERA", "heritages", "Era", "era_id", "era_id", [], []),
-    ("OWNED_BY", "heritage_owner", "Organization", "org_id", "org_id", [], []),
-    ("PART_OF_SITE", "heritage_site", "Site", "site_id", "site_id", ["rule"], []),
-    ("MENTIONS_PERSON", "heritage_person", "Person", "person_id", "person_id", ["role_type", "in_reign", "in_name", "evidence"], ["role_est"]),
-    ("EVENT_PERSON", "heritage_event_person", "Person", "person_id", "person_id", ["role_est", "evidence"], ["event_name"]),
-    ("RELATED_EVENT", "heritage_event", "Event", "event_id", "event_id", ["role_est", "evidence"], []),
-    ("MENTIONS_HERITAGE", "heritage_ref", "Heritage", "ref_heritage_id", "id", [], []),
+    ("HAS_DESIGNATION", "heritages", *H_, "Designation", "kind_name", "kind_name", [], [], None),
+    ("OF_TYPE", "heritages", *H_, "HeritageType", "type_id", "type_id", [], [], None),
+    ("MANAGED_BY", "heritages", *H_, "Organization", "org_id", "org_id", [], [], None),
+    ("FROM_ERA", "heritages", *H_, "Era", "era_id", "era_id", [], [], None),
+    ("OWNED_BY", "heritage_owner", *H_, "Organization", "org_id", "org_id", [], [], None),
+    ("PART_OF_SITE", "heritage_site", *H_, "Site", "site_id", "site_id", ["rule"], [], None),
+    # 인물 — 이미지로 정한 관계 설계
+    ("MENTIONS_PERSON", "heritage_person", *H_, "Person", "person_id", "person_id", ["role", "evidence"], ["role_est"], None),
+    ("COMMEMORATES", "heritage_commemorates", *H_, "Person", "person_id", "person_id", ["evidence"], [], None),
+    ("TOMB_OF", "heritage_tomb_of", *H_, "Person", "person_id", "person_id", [], [], None),
+    ("FOUNDED_BY", "heritage_founded_by", *H_, "Person", "person_id", "person_id", ["evidence"], [], None),
+    ("COMPLETED_BY", "heritage_completed_by", *H_, "Person", "person_id", "person_id", ["evidence"], [], None),
+    ("REIGN_CONTEXT", "reign_context", "Heritage", "source_id", "id", "Person", "person_id", "person_id", ["year", "evidence"], ["kind"], ("source_label", "Heritage")),
+    ("REIGN_CONTEXT", "reign_context", "Site", "source_id", "site_id", "Person", "person_id", "person_id", ["year", "evidence"], ["kind"], ("source_label", "Site")),
+    ("POSTHUMOUS_CONTEXT", "heritage_posthumous", *H_, "Person", "person_id", "person_id", ["evidence"], ["kind"], None),
+    # 사건
+    ("PARTICIPATED_IN", "person_event", "Person", "person_id", "person_id", "Event", "event_id", "event_id", ["area", "evidence", "source_id"], ["role"], None),
+    ("RELATED_EVENT", "heritage_event", *H_, "Event", "event_id", "event_id", ["evidence"], [], None),
 ]
+HERITAGE_COLUMN = {"HAS_DESIGNATION": "kind_name", "OF_TYPE": "type_id", "MANAGED_BY": "org_id", "FROM_ERA": "era_id"}   # 유산 표의 어느 칸이 관계가 되는가
 
 
 def read(folder: Path, name: str) -> list[dict]:
-    """CSV → 행 목록. 빈 칸은 None, 이름이 같아도 글자는 고치지 않는다."""
+    """CSV → 행 목록. 빈 칸은 None, 글자는 고치지 않는다."""
     try:
         df = pd.read_csv(folder / f"{name}.csv", encoding="utf-8-sig", dtype=str, keep_default_na=False, na_values=[""])
-    except pd.errors.EmptyDataError:                                   # 줄이 하나도 없는 표(예: 사건이 없을 때)
+    except pd.errors.EmptyDataError:                                   # 줄이 하나도 없는 표
         return []
     df = df.astype(object).where(df.notna(), None)
     return df.to_dict("records")
 
 
-def convert(rows: list[dict], floats=(), bools=()) -> list[dict]:
+def convert(rows: list[dict], floats=(), ints=()) -> list[dict]:
     for r in rows:
         for c in floats:
             if r.get(c) is not None:
                 r[c] = float(r[c])
-        for c in bools:
+        for c in ints:
             if r.get(c) is not None:
-                r[c] = str(r[c]).strip().lower() == "true"
+                r[c] = int(float(r[c]))
     return rows
+
+
+def rel_rows(folder: Path, spec: tuple) -> list[dict]:
+    """관계 한 종류의 행: {s: 시작 키, e: 끝 키, 속성…} (끝이 비었거나 거르기에 안 맞는 행은 뺀다)"""
+    rel, csv_name, _, s_col, _, _, e_col, _, props, ident, flt = spec
+    rows = read(folder, csv_name)
+    if csv_name == "heritages":
+        e_col = HERITAGE_COLUMN[rel]
+    out = []
+    for r in rows:
+        if flt and r.get(flt[0]) != flt[1]:
+            continue
+        if r.get(e_col) is None or r.get(s_col) is None:
+            continue
+        out.append({"s": r[s_col], "e": r[e_col], **{c: r.get(c) for c in props + ident}})
+    return convert(out, ints=("year",))
 
 
 def expected_counts(folder: Path) -> dict[str, int]:
@@ -76,13 +103,10 @@ def expected_counts(folder: Path) -> dict[str, int]:
     exp: dict[str, int] = {"Heritage": len(read(folder, "heritages"))}
     for label, f, *_ in NODES:
         exp[label] = len(read(folder, f))
-    for rel, f, _, end_csv_col, _, _, ident in RELS:
-        rows = read(folder, f)
-        col = end_csv_col if f != "heritages" else {"HAS_DESIGNATION": "kind_name", "OF_TYPE": "type_id",
-                                                  "MANAGED_BY": "org_id", "FROM_ERA": "era_id"}[rel]
-        rows = [r for r in rows if r.get(col) is not None]
-        keys = {(r["heritage_id"], r[col], *[r[i] for i in ident]) for r in rows}
-        exp[f"[{rel}]"] = len(keys)
+    for spec in RELS:
+        rows = rel_rows(folder, spec)
+        key = f"[{spec[0]}]"
+        exp[key] = exp.get(key, 0) + len({(r["s"], r["e"], *[r[i] for i in spec[9]]) for r in rows})
     return exp
 
 
@@ -165,23 +189,16 @@ def main(folder: str, reset: bool, dry: bool) -> None:
         print(f"{label} {len(rows)}")
 
     # 3) 관계
-    for rel, fname, end_label, end_csv_col, end_key, props, ident in RELS:
-        rows = read(f, fname)
-        if fname == "heritages":                                         # 유산 표의 칸 하나가 관계 하나
-            col = {"HAS_DESIGNATION": "kind_name", "OF_TYPE": "type_id", "MANAGED_BY": "org_id", "FROM_ERA": "era_id"}[rel]
-            rows = [{"heritage_id": r["heritage_id"], col: r[col]} for r in rows if r.get(col) is not None]
-            end_col = col
-        else:
-            end_col = end_csv_col
-        rows = convert(rows, bools=("in_name", "in_reign"))
+    for spec in RELS:
+        rel, _, s_label, _, s_key, e_label, _, e_key, props, ident, _ = spec
+        rows = rel_rows(f, spec)
         ident_map = ", ".join(f"{i}: r.{i}" for i in ident)
         sets = ", ".join(f"x.{p} = r.{p}" for p in props)
-        end_match = f"(e:{end_label}:MP {{{end_key}: r.{end_col}}})"
         load(f"""UNWIND $rows AS r
-                 MATCH (h:Heritage:MP {{id: r.heritage_id}}), {end_match}
-                 MERGE (h)-[x:{rel}{' {' + ident_map + '}' if ident_map else ''}]->(e)"""
+                 MATCH (a:{s_label}:MP {{{s_key}: r.s}}), (b:{e_label}:MP {{{e_key}: r.e}})
+                 MERGE (a)-[x:{rel}{' {' + ident_map + '}' if ident_map else ''}]->(b)"""
              + (f" SET {sets}" if sets else ""), rows)
-        print(f"[{rel}] CSV {len(rows)}행")
+        print(f"[{rel}] {s_label}→{e_label} CSV {len(rows)}행")
 
     # 4) 대조
     print("\n── 점검: 그래프의 수 ↔ CSV에서 센 수")

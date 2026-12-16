@@ -36,11 +36,12 @@ MATCH (h:Heritage:MP)-[:FROM_ERA]->(e), (h)-[:OF_TYPE]->(t:HeritageType:MP)
 RETURN e.era_name AS 시대, n AS 시대_유산수, t.type_name AS 유형, count(h) AS 건수 ORDER BY 건수 DESC"""
 # ── 우리 역량 질문 Q01~Q05 (새 질문) — 기준값은 baseline_common.json의 "CQ" (heritage_baseline.py가 CSV로 센 값)
 Q["CQ1"] = """
-MATCH (h:Heritage:MP)-[r:EVENT_PERSON {role_est: '의병'}]->(p:Person:MP)
-WHERE r.event_name IN ['임진왜란', '정유재란']
+MATCH (p:Person:MP)-[:PARTICIPATED_IN {role: '의병'}]->(e:Event:MP)
+WHERE e.event_name IN ['임진왜란', '정유재란']
+MATCH (h:Heritage:MP)-[r:COMMEMORATES|MENTIONS_PERSON]->(p)
+WHERE type(r) = 'COMMEMORATES' OR r.role IS NOT NULL
 MATCH (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
-RETURN p.person_name AS 인물, h.no AS no, h.name AS 유산, d.kind_name AS 종목, collect(DISTINCT r.event_name) AS 사건
-ORDER BY 인물, toInteger(h.no)"""
+RETURN DISTINCT p.person_name AS 인물, h.no AS no, h.name AS 유산, d.kind_name AS 종목 ORDER BY 인물, toInteger(h.no)"""
 Q["CQ2"] = """
 MATCH (s:Site:MP)<-[:PART_OF_SITE]-(h:Heritage:MP)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
       (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
@@ -57,19 +58,24 @@ MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {era_name: '통일신라시대'}), (
 WHERE o.org_name <> '경주시'
 RETURN h.no AS no, h.name AS 유물, o.org_name AS 관리기관, d.kind_name AS 종목 ORDER BY toInteger(h.no)"""
 Q["CQ4"] = """
-MATCH (h:Heritage:MP)-[:MENTIONS_PERSON {role_est: '건립·창건'}]->(:Person:MP {person_name: '문무왕'}),
-      (h)-[:MENTIONS_PERSON {role_est: '완성'}]->(:Person:MP {person_name: '신문왕'}),
+MATCH (h:Heritage:MP)-[:FOUNDED_BY]->(:Person:MP {person_name: '문무왕'}),
+      (h)-[:COMPLETED_BY]->(:Person:MP {person_name: '신문왕'}),
       (h)-[:PART_OF_SITE]->(site:Site:MP)
-MATCH (tower:Heritage:MP)-[:PART_OF_SITE]->(site) WHERE tower.name CONTAINS '석탑'
-MATCH (tower)-[:MANAGED_BY]->(tower_org:Organization:MP)
-MATCH (relic:Heritage:MP)-[:MENTIONS_HERITAGE]->(tower), (relic)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
+MATCH (tower:Heritage:MP)-[:PART_OF_SITE]->(site), (tower)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유적건조물'}),
+      (tower)-[:MANAGED_BY]->(tower_org:Organization:MP)
+WHERE tower.name CONTAINS '석탑'
+MATCH (relic:Heritage:MP)-[:PART_OF_SITE]->(site), (relic)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
       (relic)-[:MANAGED_BY]->(relic_org:Organization:MP)
 RETURN DISTINCT site.site_name AS 사찰, tower.name AS 석탑, tower_org.org_name AS 석탑관리기관, relic.no AS 유물no, relic.name AS 유물, relic_org.org_name AS 유물관리기관"""
 Q["CQ5"] = """
-MATCH (h:Heritage:MP)-[m:MENTIONS_PERSON]->(:Person:MP {person_name: '선덕여왕'})
-WHERE m.role_type = 'build' AND m.in_reign = true
+MATCH (h:Heritage:MP)-[r:REIGN_CONTEXT]->(:Person:MP {person_name: '선덕여왕'})
+WHERE r.kind IN ['건립', '창건']
 OPTIONAL MATCH (h)-[:FROM_ERA]->(e:Era:MP)
-RETURN h.no AS no, h.name AS 유산, collect(DISTINCT m.role_est) AS 역할, e.era_name AS 시대 ORDER BY toInteger(h.no)"""
+RETURN h.no AS no, h.name AS 유산, r.kind AS kind, r.year AS 연도, e.era_name AS 시대 ORDER BY toInteger(h.no)"""
+Q["CQ5-절"] = """
+MATCH (s:Site:MP)-[r:REIGN_CONTEXT]->(:Person:MP {person_name: '선덕여왕'})
+WHERE r.kind IN ['건립', '창건']
+RETURN s.site_name AS 절, r.kind AS kind, r.year AS 연도 ORDER BY 절"""
 
 
 def main(folder: str) -> None:
@@ -96,7 +102,7 @@ def main(folder: str) -> None:
         print(f"{mark} {key}  {detail}")
 
     cqb = base.get("CQ", {})
-    for key in ["C01", "C02", "C03", "C04", "C05", "CQ1", "CQ2", "CQ3", "CQ3-명칭", "CQ4", "CQ5"]:
+    for key in ["C01", "C02", "C03", "C04", "C05", "CQ1", "CQ2", "CQ3", "CQ3-명칭", "CQ4", "CQ5", "CQ5-절"]:
         try:
             rows = results[key] = run(key)
         except Exception as e:                                  # 질의 문법 오류 등
@@ -137,9 +143,13 @@ def main(folder: str) -> None:
             got = {(r["사찰"], r["석탑"], r["석탑관리기관"], str(r["유물no"]), r["유물"], r["유물관리기관"]) for r in rows}
             check(key, got == exp if exp else None, f"{sorted(got)}")
         elif key == "CQ5":
-            exp = {str(x[0]) for x in cqb.get("Q05", {}).get("in_reign", [])}
+            exp = {str(x[0]) for x in cqb.get("Q05", {}).get("heritages", [])}
             got = {str(r["no"]) for r in rows}
-            check(key, got == exp if exp else None, f"재위기 건립·창건·완성 유산 {len(got)}건 (기준 {len(exp)}건): " + ", ".join(f"{r['no']} {r['유산']}({r['시대'] or '시대 없음'})" for r in rows))
+            check(key, got == exp if exp else None, f"재위기 건립·창건 유산 {len(got)}건 (기준 {len(exp)}건): " + ", ".join(f"{r['no']} {r['유산']}({r['kind']}{'·' + str(r['연도']) if r['연도'] else ''})" for r in rows))
+        elif key == "CQ5-절":
+            exp = {x[0] for x in cqb.get("Q05", {}).get("sites", [])}
+            got = {r["절"] for r in rows}
+            check(key, got == exp if exp else None, f"재위기에 창건된 절(Site) {sorted(got)} (기준 {sorted(exp)})")
 
     # ── 5단계: Text2Cypher 예문과 그래프 확장 질의가 실제로 도는지 (heritage_graphrag_config.py)
     print("\n── 5단계 확인 — 예문 Cypher와 그래프 확장")

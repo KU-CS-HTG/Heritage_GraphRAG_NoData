@@ -1,4 +1,7 @@
-"""heritage_raw.json(경주 문화유산) → 지식그래프 적재용 CSV 전처리 — v1 (역량 질문 5개 기준)
+"""heritage_raw.json(경주 문화유산) → 지식그래프 적재용 CSV 전처리 — v2 (역량 질문 5개 + 팀 관계표 기준)
+
+※ 아래 CQ별 설명 중 인물-유산 '역할'·'유산 간 언급'은 v1 설계다. 현재는 COMMEMORATES·TOMB_OF·FOUNDED_BY·COMPLETED_BY·REIGN_CONTEXT·POSTHUMOUS_CONTEXT·PARTICIPATED_IN·RELATED_EVENT
+  관계 CSV로 나눠 만든다(MENTIONS_HERITAGE·EVENT_PERSON은 없음). 자세한 건 README 4-2.
 
 강의 05 방식대로 역량 질문(CQ)에서 출발해, CQ에 필요한 값만 뽑는다.
   CQ1 임진왜란·정유재란 때 경주에서 의병으로 활동한 인물을 조명하는 특별전을 연다. 관련 유산은?
@@ -116,7 +119,11 @@ PERSONS.update({
 PERSON_ID = {name: f"P{i:03d}" for i, name in enumerate(PERSONS, start=1)}       # 09 셀 41 방식
 PERSON_RX = {name: re.compile("|".join(map(re.escape, al))) for name, (_, al) in PERSONS.items()}
 
-EVENTS = {"임진왜란": ["임진왜란"], "정유재란": ["정유재란"], "병자호란": ["병자호란"]}
+EVENTS = {"임진왜란": ["임진왜란"], "정유재란": ["정유재란"], "병자호란": ["병자호란"],
+          "비담의 난": [r"비담[^.]{0,40}반란", r"비담의\s*난"],           # 선덕여왕 재위기의 사건(Q05) — 인물 사전과 무관하게 문장에서 찾는다
+          "백제군 침입": [r"백제군[^.]{0,40}침입"]}
+PARTICIPATION_EVENTS = ("임진왜란", "정유재란", "병자호란")      # 의병·무신 인물이 참여한 사건(PARTICIPATED_IN)
+REIGN_EVENTS = ("비담의 난", "백제군 침입")                      # 재위기 사건(RELATED_EVENT)
 EVENT_ID = {name: f"V{i:02d}" for i, name in enumerate(EVENTS, start=1)}
 EVENT_RX = {name: re.compile("|".join(al)) for name, al in EVENTS.items()}
 
@@ -134,24 +141,18 @@ ROLE_RULES = [                                      # 위에서부터 처음 맞
 ]
 START_ROLE = "건립·창건"           # CQ4는 '건립 시작'을 이 역할로 읽는다(문무왕: 건립·창건, 신문왕: 완성)
 
-# 세부 역할(role_est)을 큰 3분류(role_type)로 묶는다 — 세부 역할은 그대로 두어 '건립 시작(건립·창건)'과 '완성'을 구분할 수 있다(Q4).
-#   build   : 건립·창건·완성  — 인물이 짓거나 세우거나 완성한 유산
-#   tomb    : 유언·능묘      — 인물의 무덤·유언과 관련된 유산
-#   mention : 그 밖(사건·기록·문화·언급) — 이름이 나오지만 짓거나 묻힌 관계는 아님
-ROLE_TYPE = {"건립·창건": "build", "완성": "build", "유언": "tomb", "능묘": "tomb",
-             "사건": "mention", "기록·문화": "mention", "언급": "mention"}
-
-# 재위기(왕이 다스린 해). build 역할이 이 기간에 일어난 일인지 판정하는 데 쓴다 — 여기에 적은 왕만 판정한다(없으면 in_reign은 비움).
+# 재위기(왕이 다스린 해). REIGN_CONTEXT(재위기 연결)를 만드는 데 쓴다 — 여기에 적은 왕만 판정한다.
 REIGNS = {"선덕여왕": (632, 647)}
 _YEAR = re.compile(r"(?<!\d)(\d{3,4})(?!\d)")
 _REIGN_RANGE = re.compile(r"재위\s*\d{3,4}\s*[∼~\-–]\s*\d{3,4}")       # '재위 632∼647'은 재위 기간 설명이라 건립 연도가 아니다
 
 
-def in_reign(person: str, clause: str, sentence: str) -> bool | None:
-    """build 역할이 인물의 재위기에 일어난 일인가. True / False / None(재위기를 모르거나 시기 정보가 없음).
-    절 → 문장 순으로 본다. ① 연도(예: 634, (643))가 있으면 재위기 안인지 ② '○○왕 N년'이면 즉위 N년째 ③ '○○왕 때'면 재위기."""
+def reign_info(person: str, clause: str, sentence: str) -> tuple[bool | None, int | None]:
+    """절·문장이 말하는 일이 인물의 재위기에 일어났는가 → (True/False/None, 재위기 안의 연도).
+    절 → 문장 순으로 본다. ① 연도(예: 634, (643))가 있으면 재위기 안인지 ② '○○왕 N년'이면 즉위 N년째 ③ '○○왕 때'면 재위기.
+    None = 재위기를 적어 둔 왕이 아니거나 시기 정보가 없음."""
     if person not in REIGNS:
-        return None
+        return None, None
     start, end = REIGNS[person]
     alias = "|".join(map(re.escape, PERSONS[person][1]))
     for text in (clause, sentence):
@@ -160,16 +161,16 @@ def in_reign(person: str, clause: str, sentence: str) -> bool | None:
         for n in re.findall(rf"(?:{alias})\s*(\d{{1,2}})년", t):               # '선덕여왕 3년' → 634
             years.append(start + int(n) - 1)
         if years:
-            return any(start <= y <= end for y in years)
+            inside = [y for y in years if start <= y <= end]
+            return (True, inside[0]) if inside else (False, None)
         if re.search(rf"(?:{alias})(?:\s*\([^)]*\))?\s*(?:때|재위)", text):    # '선덕여왕(재위 632∼647) 때'
-            return True
-    return None
+            return True, None
+    return None, None
 
 
-def mention_roles(text: str, name: str, rx: re.Pattern, person: str | None = None) -> list[tuple[str, str, bool | None]]:
-    """유산 한 건에서 한 인물의 (역할, 근거 문장, 재위기 여부) 목록. 이름에 인물이 있으면 '능묘'(왕릉 등)·'언급'을 더한다.
-    재위기 여부(in_reign)는 build 역할(건립·창건·완성)에만 의미가 있다 — 같은 역할이 여러 번 나오면 재위기인 쪽을 남긴다."""
-    found: dict[str, tuple[str, bool | None]] = {}
+def mention_roles(text: str, name: str, rx: re.Pattern) -> list[tuple[str, str]]:
+    """유산 한 건에서 한 인물의 (역할, 근거 문장) 목록(MENTIONS_PERSON의 role_est). 이름에 인물이 있으면 '능묘'(왕릉 등)·'언급'을 더한다."""
+    found: dict[str, str] = {}
     for sent in split_sentences(text):
         if not rx.search(sent):
             continue
@@ -180,16 +181,124 @@ def mention_roles(text: str, name: str, rx: re.Pattern, person: str | None = Non
             hit = next((role for role, r in ROLE_RULES if (m := r.search(clause)) and not NEGATED.search(clause[m.end():m.end() + 12])), None)
             if hit is None and n_persons == 1:           # 절에 동사가 없고 문장에 인물이 한 명뿐이면 문장 전체로 본다
                 hit = next((role for role, r in ROLE_RULES if (m := r.search(sent)) and not NEGATED.search(sent[m.end():m.end() + 12])), None)
-            role = hit or "언급"
-            reign = in_reign(person, clause, sent) if person and ROLE_TYPE[role] == "build" else None
-            old = found.get(role)
-            if old is None or (reign is True and old[1] is not True):
-                found[role] = (sent[:200], reign)
+            found.setdefault(hit or "언급", sent[:200])
     if rx.search(name):
-        found.setdefault("능묘" if re.search(r"릉|묘", name) else "언급", (name, None))
+        found.setdefault("능묘" if re.search(r"릉|묘", name) else "언급", name)
     if len(found) > 1:
         found.pop("언급", None)                          # 구체적 역할이 있으면 '언급'은 지운다
-    return [(role, evid, reign) for role, (evid, reign) in found.items()]
+    return list(found.items())
+
+
+# role(확정): 설명문 근거로 사람이 확인해 정한 역할 — 유산이 그 인물의 무엇인가. 규칙으로 추정한 role_est와 구분한다.
+#   월암종택은 김호가 살았던 집(고택), 육의당은 최계종이 세운 별장, 최진립전적및유품은 최진립의 유품이다.
+ROLE_CONFIRMED = {("4836", "김호"): "고택", ("7738", "최계종"): "별장", ("7755", "최진립"): "유품"}      # (유산 no, 인물) → 역할
+
+
+# ── 인물과 유산의 특수 관계 — 이미지로 정한 관계 설계(COMMEMORATES · TOMB_OF · FOUNDED_BY · COMPLETED_BY · REIGN_CONTEXT · POSTHUMOUS_CONTEXT)
+_HAN = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]+")
+_YEARS = re.compile(r"\d{3,4}\s*[∼~～\-]\s*\d{3,4}|\(\s*\)|\d{3,4}년?")
+
+
+def plain(sentence: str) -> str:
+    """한자·연도·괄호를 지워 이름과 낱말 사이의 거리를 줄인다('최진립貞武公 崔震立, 1568～1636을 향사' → '최진립을 향사')."""
+    s = _YEARS.sub("", _HAN.sub("", sentence))
+    return re.sub(r"\s+", " ", re.sub(r"[()（）,，·'‘’“”\"]", "", s))
+
+
+# COMMEMORATES — 유산이 인물을 기리는가(서원·사당·비·정자 등). 인물 이름 뒤 24자 안에 기리는 낱말이 오고, 그 사이에 다른 주어가 없어야 한다.
+COMMEMORATE_KEY = re.compile(r"향사|봉향|추모|배향|제향|제사|위패|사당|기리")
+_SUBJECT_AFTER = re.compile(r"\s?(?:이|가|은|는|께서)(?![가-힣])")
+_SUBJECT_IN = re.compile(r"[가-힣]+(?:이|가|은|는)\s")
+
+
+def commemorated(text: str) -> dict[str, str]:
+    """설명문에서 '이 유산이 기리는 인물' → {인물: 근거 문장}"""
+    found: dict[str, str] = {}
+    for sent in split_sentences(text):
+        if not COMMEMORATE_KEY.search(sent):
+            continue
+        s = plain(sent)
+        for p, rx in PERSON_RX.items():
+            if p in found:
+                continue
+            for k in COMMEMORATE_KEY.finditer(s):
+                before = [m for m in rx.finditer(s) if m.end() <= k.start()]
+                if not before:
+                    continue
+                m = before[-1]
+                if _SUBJECT_AFTER.match(s[m.end():m.end() + 4]):          # '문무왕이 …'처럼 인물이 주어면 기리는 대상이 아니다
+                    continue
+                mid = s[m.end():k.start()]
+                if len(mid) <= 24 and not _SUBJECT_IN.search(mid) and "때" not in mid:
+                    found[p] = sent[:200]
+                    break
+    return found
+
+
+# FOUNDED_BY / COMPLETED_BY — 인물이 주어(이·가·은·는)이고 그 뒤에 짓는/완성하는 말이 오는 문장만. '문무왕 19년에 지었다'처럼 시기만 말한 문장은 뺀다.
+_BUILD_V = re.compile(r"(?<!공을 )(?<!위엄을 )(?:세운|세웠|세워(?!진|졌)|세우고|세우기|창건(?!\s?연대)|건립|지었|짓기|짓게|지은|쌓았|쌓은|조성|설계|발원)")   # '공을 세웠다'·'세워진'(수동)·'창건 연대'는 짓는 일이 아니다
+_DONE_V = re.compile(r"완성|완공|마무리|준공|낙성")
+
+
+def agent_actions(text: str, rx: re.Pattern, person: str) -> dict[str, str]:
+    """→ {'founded': 근거 문장, 'completed': 근거 문장} (있는 것만)"""
+    out: dict[str, str] = {}
+    others = [r for q, r in PERSON_RX.items() if q != person]
+    for sent in split_sentences(text):
+        for m in rx.finditer(sent):
+            after = sent[m.end():]
+            ag = re.match(r"(?:\([^)]*\))?\s?(?:이|가|은|는|께서)(?![가-힣])", after)
+            if not ag:
+                continue
+            tail = after[ag.end():ag.end() + 100]
+            cut = [x.start() for x in (r.search(tail) for r in others) if x]
+            if cut:
+                tail = tail[:min(cut)]                   # 다른 인물이 나오면 거기서 끊는다
+            clause_tail = re.split(r"[,，.。]", tail)[0]       # 완성은 같은 절 안에서만 본다('불경의 완성을 위하여'처럼 멀리 떨어진 낱말은 뺀다)
+            d, b = _DONE_V.search(clause_tail), _BUILD_V.search(tail)
+            if d and not NEGATED.search(clause_tail[d.end():d.end() + 12]):
+                out.setdefault("completed", sent[:200])
+            elif b and not NEGATED.search(tail[b.end():b.end() + 12]):
+                out.setdefault("founded", sent[:200])
+    return out
+
+
+# REIGN_CONTEXT — 인물이 '창건한 사람'이 아니라 '창건 시기의 왕'일 때(재위기 연결). kind: 건립 / 창건 / 사건
+_TEMPLE_SUBJ = re.compile(r"([가-힣]{2,4}사)(?:는|은|가|이)(?![가-힣])")
+
+
+def reign_contexts(text: str, person: str, rx: re.Pattern) -> list[dict]:
+    """재위기에 일어난 일을 말하는 절 → [{kind, year, evidence, temple}] (유산·kind마다 첫 문장만)"""
+    out: dict[str, dict] = {}
+    for sent in split_sentences(text):
+        if not rx.search(sent):
+            continue
+        for clause in split_clauses(sent):
+            if not rx.search(clause):
+                continue
+            flag, year = reign_info(person, clause, sent)
+            if flag is not True:
+                continue
+            if re.search(r"창건", clause) or (re.search(r"세웠|세운|세워|발원", clause) and _TEMPLE_SUBJ.search(plain(sent))):
+                kind = "창건"
+            elif re.search(r"건립|지었|짓게|쌓았|쌓은|조성|완성|완공|세웠|세운|세워", clause):
+                kind = "건립"
+            elif ROLE_RULES[3][1].search(clause):          # '사건' 낱말(반란·침입·전투 …)
+                kind = "사건"
+            else:
+                continue
+            m = _TEMPLE_SUBJ.search(plain(sent))
+            out.setdefault(kind, {"kind": kind, "year": year, "evidence": sent[:200], "temple": m.group(1) if m else None})
+    return list(out.values())
+
+
+# 활동지(PARTICIPATED_IN.area) — 설명문에 적힌 지명을 남긴다(거르는 조건이 아님)
+PLACE_RX = re.compile(r"경주성|영천성|서생포|울산|여천|쌍령|이천|남한산성|험천|부산|영천|경주")
+
+
+def areas_in(sentence: str) -> list[str]:
+    quoted = re.sub(r"['‘“\"].*?['’”\"]", "", sentence)          # 따옴표 안(옛 명칭 '경주탑동김헌용고가옥' 같은 이름)의 지명은 활동지가 아니다
+    return list(dict.fromkeys(PLACE_RX.findall(plain(quoted))))
 
 
 # ── CQ1 — 인물과 사건의 관계 ──────────────────────────────
@@ -207,7 +316,7 @@ def person_event_pairs(text: str) -> dict[tuple[str, str], tuple[str, str]]:
     pairs: dict[tuple[str, str], tuple[str, str]] = {}
     sents = split_sentences(text)
     for i, sent in enumerate(sents):
-        evs = [e for e, r in EVENT_RX.items() if r.search(sent)]
+        evs = [e for e in PARTICIPATION_EVENTS if EVENT_RX[e].search(sent)]
         if not evs:
             continue
         # 사건이 나온 문장과 바로 다음 문장까지 본다('…임진왜란 때. 그는 의병을 일으켜…')
@@ -337,7 +446,10 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
     orgs: dict[str, dict] = {}
     sites: dict[str, dict] = {}
     heritages = []
-    h_site, h_person, h_event, h_ref, h_owner, h_event_person = [], [], [], [], [], []
+    h_site, h_person, h_event, h_owner = [], [], [], []
+    h_comm, h_tomb, h_found, h_done, h_post = [], [], [], [], []          # COMMEMORATES · TOMB_OF · FOUNDED_BY · COMPLETED_BY · POSTHUMOUS_CONTEXT
+    reign_rows: list[dict] = []                                           # REIGN_CONTEXT (Heritage·Site → Person)
+    part_rows: list[dict] = []                                            # PARTICIPATED_IN 모으는 중(나중에 (인물, 사건, 역할)로 묶는다)
 
     for rec in raw:
         hid = rec["id"]                                  # 청크·임베딩의 heritage_id와 같은 값 — 벡터 검색과 그대로 잇는다
@@ -379,30 +491,74 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
         for site_name, rule in site_rule.items():
             sites.setdefault(site_name, {"site_id": f"S{len(sites) + 1:03d}", "site_name": site_name})
             h_site.append({"heritage_id": hid, "site_id": sites[site_name]["site_id"], "rule": rule})
+        own_sites = [k for k, r in site_rule.items() if r == "이름"]          # 이름에 든 유적(절이면 그 절)
 
-        # 인물 · 사건
+        # 인물 — MENTIONS_PERSON {role, role_est, evidence} + 특수 관계
+        tomb_like = bool(re.search(r"(?:릉|묘)$", name))                      # 이름이 무덤('…릉'·'…묘'로 끝남 — '…릉 석상'·'…릉비'는 무덤이 아니다)
+        comm = commemorated(text)
         for p, rx in PERSON_RX.items():
-            if rx.search(name) or rx.search(text):
-                for role, evid, reign in mention_roles(text, name, rx, p):
-                    h_person.append({"heritage_id": hid, "person_id": PERSON_ID[p], "role_est": role, "role_type": ROLE_TYPE[role],
-                                     "in_reign": reign, "in_name": bool(rx.search(name)), "evidence": evid})
+            if not (rx.search(name) or rx.search(text)):
+                continue
+            for role_est, evid in mention_roles(text, name, rx):
+                h_person.append({"heritage_id": hid, "person_id": PERSON_ID[p], "role": ROLE_CONFIRMED.get((str(rec["no"]), p)),
+                                 "role_est": role_est, "evidence": evid})
+                if role_est == "유언" and p in REIGNS:                           # 재위기도 묘주도 아닌 사후의 연결
+                    h_post.append({"heritage_id": hid, "person_id": PERSON_ID[p], "kind": "유언", "evidence": evid})
+            if tomb_like and rx.search(name):
+                h_tomb.append({"heritage_id": hid, "person_id": PERSON_ID[p]})
+            if p in comm:
+                h_comm.append({"heritage_id": hid, "person_id": PERSON_ID[p], "evidence": comm[p]})
+            if not tomb_like:                                                  # 무덤은 누가 '지은' 것이 아니라 누구의 무덤이다
+                acts = agent_actions(text, rx, p)
+                if "founded" in acts:
+                    h_found.append({"heritage_id": hid, "person_id": PERSON_ID[p], "evidence": acts["founded"]})
+                if "completed" in acts:
+                    h_done.append({"heritage_id": hid, "person_id": PERSON_ID[p], "evidence": acts["completed"]})
+            if p in REIGNS:                                                    # 재위기 연결(Heritage → Person, 절이 창건됐으면 Site → Person도)
+                for ctx in reign_contexts(text, p, rx):
+                    reign_rows.append({"source": "Heritage", "heritage_id": hid, "person": p, **ctx, "own_sites": own_sites})
+
+        # 사건 — RELATED_EVENT(Heritage → Event {evidence}) · PARTICIPATED_IN(Person → Event)을 위한 재료
         best: dict[str, tuple[str, str]] = {}                     # 사건 → (역할, 근거 문장). 유산·사건 하나에 한 줄
         for (p, e), (role, evid) in person_event_pairs(text).items():
             if e not in best or PRIORITY[role] < PRIORITY[best[e][0]]:
                 best[e] = (role, evid)
-            # Q1 — 인물별로 묶으려면 '이 유산에서 이 인물이 이 사건에서 이런 역할'이 필요하다(인물→사건만 이으면 스치듯 나온 유산까지 딸려 온다).
-            h_event_person.append({"heritage_id": hid, "person_id": PERSON_ID[p], "event_id": EVENT_ID[e], "event_name": e,
-                                   "role_est": role, "evidence": evid})
+            part_rows.append({"person": p, "event": e, "role": role, "evidence": evid, "source_id": hid, "no": int(rec["no"])})
         for e, (role, evid) in best.items():
-            h_event.append({"heritage_id": hid, "event_id": EVENT_ID[e], "role_est": role, "evidence": evid})
+            h_event.append({"heritage_id": hid, "event_id": EVENT_ID[e], "evidence": evid})
+        for ctx in [c for c in reign_rows if c["heritage_id"] == hid and c["kind"] == "사건"]:   # 재위기 사건(비담의 난·백제군 침입)
+            for e in REIGN_EVENTS:
+                if EVENT_RX[e].search(ctx["evidence"]) and not any(r["heritage_id"] == hid and r["event_id"] == EVENT_ID[e] for r in h_event):
+                    h_event.append({"heritage_id": hid, "event_id": EVENT_ID[e], "evidence": ctx["evidence"]})
 
-    # 유산 간 언급(석탑 → 그 탑에서 나온 사리장엄구): 본문에 다른 유산의 이름이 통째로 나오면 잇는다(CQ4)
-    squashed = {h["heritage_id"]: squash(h["name"]) for h in heritages}
-    for h in heritages:
-        body = squash(h["overview"])
-        for oid, sq in squashed.items():
-            if oid != h["heritage_id"] and len(sq) >= 8 and sq in body:       # 8자 미만 짧은 이름은 오탐이 많아 뺀다
-                h_ref.append({"heritage_id": h["heritage_id"], "ref_heritage_id": oid})
+    # 재위기 연결 정리: 절이 창건된 경우(kind '창건')는 유산 줄(Heritage → Person)에 더해, 그 절(Site) → Person도 한 줄 만든다
+    hid_name = {h["heritage_id"]: h["name"] for h in heritages}
+    reign_out: list[dict] = []
+    site_seen: set = set()
+    for r in reign_rows:
+        reign_out.append({"source_label": "Heritage", "source_id": r["heritage_id"], "person_id": PERSON_ID[r["person"]],
+                          "kind": r["kind"], "year": r["year"], "evidence": r["evidence"]})
+        if r["kind"] == "창건":
+            temple = (r["own_sites"][0] if r["own_sites"] else None) or r["temple"]
+            if temple:
+                site_key = temple if temple.endswith(("사", "총")) else temple
+                if site_key not in sites:
+                    sites[site_key] = {"site_id": f"S{len(sites) + 1:03d}", "site_name": site_key}
+                key = (site_key, r["person"], r["kind"])
+                if key not in site_seen:
+                    site_seen.add(key)
+                    reign_out.append({"source_label": "Site", "source_id": sites[site_key]["site_id"], "person_id": PERSON_ID[r["person"]],
+                                      "kind": r["kind"], "year": r["year"], "evidence": r["evidence"]})
+    # PARTICIPATED_IN: (인물, 사건, 역할)마다 한 줄 — 근거는 유산 번호가 가장 앞선 문장, 활동지는 모든 근거 문장에서 모은다
+    grouped: dict[tuple, list[dict]] = {}
+    for r in part_rows:
+        grouped.setdefault((r["person"], r["event"], r["role"]), []).append(r)
+    participated = []
+    for (p, e, role), rows_ in sorted(grouped.items(), key=lambda kv: (PERSON_ID[kv[0][0]], EVENT_ID[kv[0][1]], PRIORITY[kv[0][2]])):
+        first = min(rows_, key=lambda x: x["no"])
+        area = list(dict.fromkeys(a for x in sorted(rows_, key=lambda x: x["no"]) for a in areas_in(x["evidence"])))
+        participated.append({"person_id": PERSON_ID[p], "event_id": EVENT_ID[e], "role": role, "area": ", ".join(area) or None,
+                             "evidence": first["evidence"], "source_id": first["source_id"]})
 
     persons = [{"person_id": PERSON_ID[p], "person_name": p} for p in PERSONS]       # 인물 유형은 전처리 안에서만 쓴다(PERSONS)
     events = [{"event_id": EVENT_ID[e], "event_name": e} for e in EVENTS]
@@ -419,9 +575,14 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
         "heritage_site": pd.DataFrame(h_site),
         "heritage_owner": pd.DataFrame(h_owner),
         "heritage_person": pd.DataFrame(h_person),
+        "heritage_commemorates": pd.DataFrame(h_comm),
+        "heritage_tomb_of": pd.DataFrame(h_tomb).drop_duplicates(),
+        "heritage_founded_by": pd.DataFrame(h_found),
+        "heritage_completed_by": pd.DataFrame(h_done),
+        "reign_context": pd.DataFrame(reign_out),
+        "heritage_posthumous": pd.DataFrame(h_post),
+        "person_event": pd.DataFrame(participated),
         "heritage_event": pd.DataFrame(h_event),
-        "heritage_event_person": pd.DataFrame(h_event_person),
-        "heritage_ref": pd.DataFrame(h_ref),
     }
     for name, df in tables.items():
         df.to_csv(out / f"{name}.csv", index=False, encoding="utf-8-sig")   # 엑셀에서도 한글이 깨지지 않게
@@ -430,48 +591,45 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
     check(tables)
 
 
-# ── 점검 — CQ마다 답이 나올 만큼 뽑혔는지 ─────────────────────
+# ── 점검 — 질문마다 답이 나올 만큼 뽑혔는지 ─────────────────────
 def check(t: dict[str, pd.DataFrame]) -> None:
     h = t["heritages"].set_index("heritage_id")
     no = lambda ids: sorted(int(h.loc[i, "no"]) for i in ids)
-    pid = {r.person_name: r.person_id for r in t["persons"].itertuples()}
-    eid = {r.event_name: r.event_id for r in t["events"].itertuples()}
+    pname = t["persons"].set_index("person_id").person_name
+    ename = t["events"].set_index("event_id").event_name
     print("\n── 점검 ──")
 
-    he = t["heritage_event"]
-    ui = he[(he.role_est == "의병") & he.event_id.isin([eid["임진왜란"], eid["정유재란"]])]
-    print(f"CQ1 의병 유산 {ui.heritage_id.nunique()}건: {no(ui.heritage_id.unique())}")
+    pe = t["person_event"]
+    ui = pe[(pe.role == "의병") & pe.event_id.map(ename).isin(["임진왜란", "정유재란"])]
+    print(f"Q01 의병(임진·정유) 참여 인물 {ui.person_id.nunique()}명 · PARTICIPATED_IN {len(ui)}줄")
+    cm, hp_ = t["heritage_commemorates"], t["heritage_person"]
+    rel = set(cm[cm.person_id.isin(ui.person_id)].heritage_id) | set(hp_[hp_.person_id.isin(ui.person_id) & hp_.role.notna()].heritage_id)
+    print(f"    그 인물을 기리거나(COMMEMORATES) 확정 역할(role)로 잇는 유산 {len(rel)}건: {no(rel)}")
 
     hs, sites_, orgs_ = t["heritage_site"], t["sites"], t["organizations"].set_index("org_id")
     for site in ("천마총", "금관총", "미추왕릉 지구"):
         sid = sites_.loc[sites_.site_name == site, "site_id"].iloc[0]
         ids = hs[hs.site_id == sid].heritage_id
         adm = h.loc[ids, "org_id"].map(orgs_.org_name).value_counts().to_dict()
-        print(f"CQ2 {site} 유산 {len(ids)}건 · 관리기관 {adm}")
+        print(f"Q02 {site} 유산 {len(ids)}건 · 관리기관 {adm}")
 
-    ts = h[h.era_raw.fillna("").str.contains("통일신라")]
-    top = ts.kind_name.value_counts()
     en = t["eras"].set_index("era_id").era_name
     tn = h[h.era_id.map(en) == "통일신라시대"]
-    print(f"CQ3 통일신라시대 노드 {len(tn)}건 · 종목별 {tn.kind_name.value_counts().to_dict()}")
+    print(f"Q03·CQ3 통일신라시대 노드 {len(tn)}건 · 종목별 {tn.kind_name.value_counts().to_dict()}")
     only = tn[tn.era_basis == "원문"]
-    print(f"    (원문으로 묶인 것만 {len(only)}건 · 종목별 {only.kind_name.value_counts().to_dict()} = 롤백했을 때의 답)")
-    print(f"    참고: 원문에 '통일신라' 포함 {len(ts)}건 · 원문 표기 {ts.era_raw.nunique()}종")
+    print(f"    (원문으로 묶인 것만 {len(only)}건 = 연대 추정을 롤백했을 때의 답)")
     print("    Era 노드별:", {en[k]: {b: int(n) for b, n in g.era_basis.value_counts().items()} for k, g in h.dropna(subset=["era_id"]).groupby("era_id")},
           f"· 시대 관계 없음 {int(h.era_id.isna().sum())}건")
 
-    hp = t["heritage_person"]
-    mm, sm = pid["문무왕"], pid["신문왕"]
-    start = set(hp[(hp.person_id == mm) & (hp.role_est == "건립·창건")].heritage_id)
-    done = set(hp[(hp.person_id == sm) & (hp.role_est == "완성")].heritage_id)
-    print(f"CQ4 문무왕 건립·창건 {no(start)} ∩ 신문왕 완성 {no(done)} → {no(start & done)}")
-    ref = t["heritage_ref"]
-    for hid in start & done:
-        kids = ref[ref.ref_heritage_id == hid].heritage_id.tolist()
-        print(f"     {h.loc[hid, 'name']}를 본문에서 언급하는 유산: {[h.loc[k, 'name'] for k in kids]}")
+    fb, cb = t["heritage_founded_by"], t["heritage_completed_by"]
+    mm = {v: k for k, v in pname.items()}
+    both = set(fb[fb.person_id == mm["문무왕"]].heritage_id) & set(cb[cb.person_id == mm["신문왕"]].heritage_id)
+    print(f"Q04 FOUNDED_BY(문무왕) ∩ COMPLETED_BY(신문왕) → {no(both)}")
 
-    sd = hp[hp.person_id == pid["선덕여왕"]]
-    print(f"CQ5 선덕여왕 유산 {sd.heritage_id.nunique()}건 · 역할 {sd.role_est.value_counts().to_dict()}")
+    rc = t["reign_context"]
+    sd = rc[rc.person_id == mm["선덕여왕"]]
+    print(f"Q05 REIGN_CONTEXT(선덕여왕) {len(sd)}줄: 출발 {sd.source_label.value_counts().to_dict()} · kind {sd.kind.value_counts().to_dict()}")
+    print(f"    TOMB_OF {len(t['heritage_tomb_of'])} · POSTHUMOUS_CONTEXT {len(t['heritage_posthumous'])} · COMMEMORATES {len(cm)} · FOUNDED_BY {len(fb)} · COMPLETED_BY {len(cb)}")
 
 
 if __name__ == "__main__":

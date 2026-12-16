@@ -22,19 +22,25 @@ CREATE INDEX organization_nm IF NOT EXISTS FOR (n:Organization) ON (n.org_name);
 // heritage_owner.csv → (Heritage)-[:OWNED_BY]->(Organization)            (소유자. 관리기관과 같은 이름이면 같은 노드)
 // heritages.csv      latitude·longitude → 적재할 때 h.location = point({latitude: r.latitude, longitude: r.longitude}) 도 만든다(없으면 만들지 않음)
 // heritage_site.csv  → (Heritage)-[:PART_OF_SITE {rule}]->(Site)
-// heritage_person.csv→ (Heritage)-[:MENTIONS_PERSON {role_est, role_type, in_reign, in_name, evidence}]->(Person)
-//                      role_type: build(건립·창건·완성) / tomb(유언·능묘) / mention(그 밖) · in_reign: build가 인물의 재위기 안인가(선덕여왕만 판정)
-// heritage_event_person.csv → (Heritage)-[:EVENT_PERSON {event_name, role_est, evidence}]->(Person)   (같은 문장에 인물·사건이 함께 나온 유산 — 인물별로 묶는 Q01)
-// heritage_ref.csv   → (Heritage)-[:MENTIONS_HERITAGE]->(Heritage)
-// heritage_event.csv → (Heritage)-[:RELATED_EVENT {role_est, evidence}]->(Event)
+// heritage_person.csv→ (Heritage)-[:MENTIONS_PERSON {role, role_est, evidence}]->(Person)
+//                      role: 근거로 확정한 역할(고택·유품·별장 3건만) · role_est: 규칙으로 추정한 세부 역할
+// heritage_commemorates.csv → (Heritage)-[:COMMEMORATES {evidence}]->(Person)      (제향·추모·사당 등 기리는 대상)
+// heritage_tomb_of.csv      → (Heritage)-[:TOMB_OF]->(Person)                      (능·묘의 주인)
+// heritage_founded_by.csv   → (Heritage)-[:FOUNDED_BY {evidence}]->(Person)        (건립·창건 주체)
+// heritage_completed_by.csv → (Heritage)-[:COMPLETED_BY {evidence}]->(Person)      (완성 주체)
+// reign_context.csv         → (Heritage|Site)-[:REIGN_CONTEXT {kind, year, evidence}]->(Person)   (재위기에 일어난 일: kind 건립·창건·사건)
+// heritage_posthumous.csv   → (Heritage)-[:POSTHUMOUS_CONTEXT {kind, evidence}]->(Person)         (사후 유언 관련, 이름은 제안)
+// person_event.csv          → (Person)-[:PARTICIPATED_IN {role, area, evidence, source_id}]->(Event)
+// heritage_event.csv        → (Heritage)-[:RELATED_EVENT {evidence}]->(Event)
 // (설명문 조각·임베딩은 그래프에 넣지 않는다: 그래프 밖에서 검색하고 heritage_id로만 이 그래프와 잇는다)
 
 // ── CQ 질의 (설계 기록용 초안. 실제로 실행·검증되는 최신 질의는 heritage_verify.py의 Q 사전에 있다 — 우리 노드만 잡도록 :MP 라벨을 붙였다)
 // CQ1 임진왜란·정유재란 때 의병으로 활동한 인물과 관련된 유산
-MATCH (h:Heritage)-[:RELATED_EVENT {role_est:'의병'}]->(e:Event)
+MATCH (p:Person)-[:PARTICIPATED_IN {role:'의병'}]->(e:Event)
 WHERE e.event_name IN ['임진왜란','정유재란']
-OPTIONAL MATCH (h)-[:MENTIONS_PERSON {role_est:'의병'}]->(p:Person)
-RETURN h.no AS no, h.name AS name, collect(DISTINCT e.event_name) AS events, collect(DISTINCT p.person_name) AS persons ORDER BY toInteger(h.no);
+MATCH (h:Heritage)-[r:COMMEMORATES|MENTIONS_PERSON]->(p)
+WHERE type(r) = 'COMMEMORATES' OR r.role IS NOT NULL
+RETURN DISTINCT p.person_name AS person, h.no AS no, h.name AS name ORDER BY person, toInteger(h.no);
 
 // CQ2 천마총·금관총 출토 유물 중 국립경주박물관 관리 유산 — 출토지별·유형별
 MATCH (s:Site)<-[:PART_OF_SITE]-(h:Heritage)-[:MANAGED_BY]->(:Organization {org_name:'국립경주박물관'}),
@@ -54,17 +60,18 @@ RETURN d.kind_name AS designation, count(h) AS n ORDER BY n DESC;
 MATCH (h:Heritage)-[:HAS_DESIGNATION]->(d:Designation) WHERE h.era_raw CONTAINS '통일신라'
 RETURN d.kind_name AS designation, count(h) AS n ORDER BY n DESC;
 
-// CQ4 문무왕이 건립을 시작하고 신문왕이 완성한 사찰 → 그 사찰의 석탑에서 발견된 유물 → 관리기관
-MATCH (h:Heritage)-[:MENTIONS_PERSON {role_est:'건립·창건'}]->(:Person {person_name:'문무왕'}),
-      (h)-[:MENTIONS_PERSON {role_est:'완성'}]->(:Person {person_name:'신문왕'}),
+// CQ4 문무왕이 건립을 시작하고 신문왕이 완성한 사찰 → 같은 Site의 석탑·유물 → 관리기관
+MATCH (h:Heritage)-[:FOUNDED_BY]->(:Person {person_name:'문무왕'}),
+      (h)-[:COMPLETED_BY]->(:Person {person_name:'신문왕'}),
       (h)-[:PART_OF_SITE]->(site:Site)
 MATCH (tower:Heritage)-[:PART_OF_SITE]->(site) WHERE tower.name CONTAINS '석탑'
-MATCH (relic:Heritage)-[:MENTIONS_HERITAGE]->(tower), (relic)-[:OF_TYPE]->(:HeritageType {gcode_name:'유물'}), (relic)-[:MANAGED_BY]->(o:Organization)
+MATCH (relic:Heritage)-[:PART_OF_SITE]->(site), (relic)-[:OF_TYPE]->(:HeritageType {gcode_name:'유물'}), (relic)-[:MANAGED_BY]->(o:Organization)
 RETURN DISTINCT site.site_name AS temple, tower.name AS tower, relic.name AS relic, o.org_name AS managed_by;
 
-// CQ5 선덕여왕 특별전 — 선덕여왕이 나오는 유산과 연결 방식(역할)·근거 문장
-MATCH (h:Heritage)-[m:MENTIONS_PERSON]->(:Person {person_name:'선덕여왕'})
-RETURN h.no AS no, h.name AS name, m.role_est AS role, m.evidence AS evidence ORDER BY toInteger(h.no);
+// CQ5 선덕여왕 재위기에 건립·창건된 유산 (Heritage와 Site 모두)
+MATCH (x)-[r:REIGN_CONTEXT]->(:Person {person_name:'선덕여왕'})
+WHERE r.kind IN ['건립','창건']
+RETURN labels(x)[0] AS kind, coalesce(x.no, x.site_name) AS key, coalesce(x.name, x.site_name) AS name, r.kind AS rkind, r.year AS year, r.evidence AS evidence;
 
 // ── GraphRAG 연결 예: 벡터 검색은 그래프 밖(heritage_emb.npy 내적, k=4)에서 하고, 나온 청크의 heritage_id로 이 그래프를 조회한다
 // $ids = 검색된 청크들의 heritage_id 목록 (그래프에서는 Heritage.id 라는 이름으로 들어 있다)
