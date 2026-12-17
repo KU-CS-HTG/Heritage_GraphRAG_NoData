@@ -3,26 +3,29 @@
 경주시 국가유산 358건으로 **지식그래프(Neo4j) + GraphRAG**를 만드는 미니프로젝트 저장소입니다.
 우리 조의 관점은 **국립경주박물관 큐레이터**가 특별전을 기획할 때 던질 법한 질문에 답하는 그래프입니다.
 
-> 이 README는 (1) 지금까지 구현한 것, (2) 팀원이 확인·결정해야 할 것, (3) 앞으로 할 일을 정리합니다.
+> 이 README는 (1) 지금까지 구현한 것, (2) 팀원이 확인·결정해야 할 것, (3) 앞으로 할 일을 정리합니다. 최종 갱신 2026-12-17.
 > 데이터는 수업 안에서만 쓰므로 외부에 올리지 않습니다. `.env`(API 키)는 절대 커밋하지 않습니다(`.gitignore`에 등록됨).
 
 ---
 
 ## 1. 한눈에 보기
 
+> **현재 기준은 `Team_GraphRAG/` 폴더입니다.** 팀 TTL(`Team_GraphRAG/gyeongju_heritage_schema.ttl`, 관계 19종)에 맞춰 전처리·적재·검증·설정을 모두 고친 것입니다.
+> 저장소 맨 위의 `heritage_*.py`는 TTL 이전 설계(관계 15종, `MENTIONS_PERSON` 포함)이며 비교·참고용으로 남겨 두었습니다.
+
 ```
-CQ(역량 질문) 정의  →  전처리(CSV)  →  온톨로지(스키마)  →  Neo4j 적재  →  GraphRAG  →  질문 실행
-   ✅ 완료              ✅ 완료          ✅ 초안 완료         ⬜ 예정        ⬜ 예정        ⬜ 예정
+CQ 정의 → 전처리(CSV) → 온톨로지(TTL) → Neo4j 적재 → 질의 검증 → GraphRAG 실행 → 판정·정리
+ ✅        ✅              ✅              ✅            ✅           🔄 진행 중        ⬜
 ```
 
 | 단계 | 상태 | 산출물 |
 |---|---|---|
-| 역량 질문(CQ) 설계 | ✅ | 이 README 3장 (제안서 원문은 git 이력에 보관) |
-| 전처리 (JSON → 노드/관계 CSV) | ✅ | `heritage_preprocess.py` → `out/*.csv` |
-| 스키마 설계 (온톨로지·Cypher·검증) | ✅ 초안, 팀 검토 필요 | `heritage_ontology.ttl`, `heritage_schema.cypher`, `heritage_schema_check.py`, `11_경주문화유산_스키마설계.ipynb`, `docs/heritage_schema_draft.md` |
-| Neo4j 적재 + CQ 쿼리 검증 | ⬜ | (수업 스타터 노트북 2·3절) |
-| 설명문 벡터 검색(그래프 밖)·GraphRAG | ⬜ | (수업 스타터 노트북 4·5절) |
-| 질문 실행·결과 저장·정리 | ⬜ | (수업 스타터 노트북 6·7절) |
+| 역량 질문(CQ) 설계 | ✅ | 이 README 3장 |
+| 전처리 (JSON → 노드·관계 CSV) | ✅ | `Team_GraphRAG/heritage_preprocess.py` |
+| 스키마(TTL) 점검 | ✅ | `Team_GraphRAG/ttl_check.py` (노드 속성·관계 19종 일치) |
+| Neo4j 적재 + 질의 검증 | ✅ | `heritage_load.py`, `heritage_verify.py` (공통 5 + 역량 5 + 예문·확장 모두 통과, 로컬 실행) |
+| GraphRAG 실행(노트북) | 🔄 | `heritage_graphrag_config.py`의 `SCHEMA_NOTES`·`EXAMPLES`·`EXPAND_CYPHER`를 노트북에 넣어 실행, 답변 판정 중 |
+| 숨은 질문 | ⬜ | 12/18(금) 오전 공개. 공개 후에는 설계·적재·예문을 바꾸지 않는다 |
 
 ---
 
@@ -30,198 +33,174 @@ CQ(역량 질문) 정의  →  전처리(CSV)  →  온톨로지(스키마)  →
 
 ```
 Heritage_GraphRAG/
-├── _data/                          # 수업 제공 데이터 — ⚠️ 저장소에 없음(.gitignore). 각자 로컬에 직접 둔다
-├── heritage_preprocess.py          # 전처리: raw JSON → CSV 13종
-├── heritage_ontology.ttl           # 온톨로지 (클래스 8 · 객체속성 10 · 데이터속성 24)
-├── heritage_schema.cypher          # 제약·인덱스·CSV→관계 매핑·CQ1~5 Cypher
-├── heritage_schema_check.py        # 온톨로지 검증 (coverage·매핑·CSV 열 일치)
-├── heritage_load.py                # 전처리 CSV → Neo4j 적재 (MP 라벨, 유산 키 id, 적재 후 수 대조)
-├── heritage_graphrag_config.py     # 5단계: Text2Cypher 보충 설명·예문 3개·그래프 확장 질의 (노트북에서 import)
-├── heritage_verify.py              # 질문별 Cypher를 Neo4j에서 실행해 기준값과 대조 (C01~C05·CQ1~5)
-├── heritage_baseline.py            # 공통 질문 C01~C05 기준값 계산 (out/*.csv 기준)
-├── kg_helpers.py                   # 수업 제공 헬퍼 (수정 없이 사용)
-├── 11_경주문화유산_스키마설계.ipynb    # 스키마 설계 과정 노트북 (실행 결과 포함)
-├── docs/
-│   ├── heritage_schema_draft.md    # 스키마 설계 근거·결정·확인 목록 ★
-│   └── implementation_plan.md      # 공통 질문 5개 기준 구현 계획(단계별)
-└── out/                            # 전처리 결과 CSV — ⚠️ 저장소에 없음(.gitignore). 스크립트로 직접 생성
+├── Team_GraphRAG/                  # ★ 현재 기준 — TTL(관계 19종) 구현
+│   ├── gyeongju_heritage_schema.ttl   # 팀 합의 스키마
+│   ├── heritage_preprocess.py      # 전처리: raw JSON → TTL 이름의 CSV
+│   ├── heritage_load.py            # CSV → Neo4j 적재 (MP 라벨, 유산 키 id, 적재 후 수 대조)
+│   ├── ttl_check.py                # TTL ↔ 적재 코드·CSV 열 점검
+│   ├── heritage_baseline.py        # 질문별 기준값 계산
+│   ├── heritage_verify.py          # 질문별 Cypher를 Neo4j에서 실행해 기준값과 대조
+│   ├── heritage_graphrag_config.py # 노트북 5단계: SCHEMA_NOTES · EXAMPLES · EXPAND_CYPHER · OUR_CQ
+│   ├── heritage_check_results.py   # 노트북 결과 JSON을 기대 키워드와 대조
+│   └── README.md                   # 이 폴더 사용법과 판단한 것
+├── heritage_*.py · kg_helpers.py   # TTL 이전 설계(관계 15종) — 참고용
+├── heritage_ontology.ttl           # TTL 이전 온톨로지 — 참고용
+├── 11_경주문화유산_스키마설계.ipynb     # 스키마 설계 과정 노트북
+├── 미니프로젝트_스타터_수정본.ipynb     # 스타터 노트북 사본(결과는 지우고 커밋, .gitignore에 걸려 있음)
+├── docs/                           # 설계 기록(TTL 이전 기준): heritage_schema_draft.md · implementation_plan.md · team_briefing.md
+├── _data/                          # 수업 제공 데이터 — ⚠️ 저장소에 없음(.gitignore)
+└── out/                            # 전처리 결과 CSV — ⚠️ 저장소에 없음(.gitignore)
 ```
 
-
-> **이 저장소에는 데이터(`_data/`)와 전처리 결과(`out/`)가 없습니다.** 프로젝트 방침상 올리지 않습니다. 아래 5장대로 로컬에서 만드세요.
+- **`yun` 브랜치**는 같은 TTL로 만든 별도 구현입니다(설명문을 LLM으로 추출). `main`과 기록을 공유하지 않으므로 합치지 않습니다. 두 구현의 차이는 8장을 보세요.
+- **이 저장소에는 데이터(`_data/`)와 전처리 결과(`out/`)가 없습니다.** 프로젝트 방침상 올리지 않습니다.
 
 ---
 
 ## 3. 우리 조의 역량 질문(CQ) 5개
 
-공통 질문 5개(수업 제공 `common_questions.json`)와 별개로, 큐레이터 관점의 조별 질문입니다.
-전처리 결과로 계산한 **기준값(baseline)** 을 함께 적었습니다. Neo4j 적재 후 이 값과 일치해야 합니다.
+공통 질문 5개(C01~C05, 수업 제공)와 별개로, 큐레이터 관점의 조별 질문입니다. 기준값은 `Team_GraphRAG`로 전처리한 CSV에서 센 값이며, Neo4j 질의 결과와 일치함을 확인했습니다.
 
-| # | 유형 | 질문 | 기준값 (전처리 검증, `heritage_baseline.py`) |
+| # | 유형 | 질문 | 기준값 (TTL 기준) |
 |---|---|---|---|
-| Q01 | 다중 홉 | 임진왜란·정유재란 때 의병으로 활동한 인물을 조명하는 특별전을 연다. 인물마다 관련된 유산은 무엇이며, 그 종목은 각각 무엇인가? | 의병 인물 **9명**(권응수·박의장은 연결 유산 없음), 연결 유산 **10건**·인물 7명: 김호(4836 월암종택) · 최계종(7738 육의당) · 최진립(7755 유품, 10727 용산서원, 20581 신도비, 20582 정려비) · 최봉천(13819) · 이방린(7743) · 권복흥(13939) · 김석견(14045) |
-| Q02 | 다중 홉 | 신라 고분 출토 유물 특별전을 연다. 천마총·금관총·미추왕릉 지구에서 출토된 유물을 출토지별로 묶어 종목과 관리기관을 알려줘. | 천마총 **10**(국보 4·보물 6) · 금관총 **2**(국보 2) · 미추왕릉 지구 **8**(국보 2·보물 6, 황남대총 6 + 토우장식 장경호 + 계림로 보검), 모두 국립경주박물관 관리 |
-| Q03 | 집계 | 통일신라 특별전의 출품 협의 대상을 정리하려 한다. 시대가 통일신라인 유물(유형 분류 '유물')을 관리기관별로 묶어 종목별 건수와 합계를 알려 주고, 경주시가 아닌 기관이 관리하는 유물은 명칭도 알려줘. | 합계 **25건**: 경주시 15(보물 14·국보 1) · 국립경주박물관 7(보물 5·국보 2) · 불국사 2(국보 2) · 불국사박물관 1(국보 1). 경주시가 아닌 기관 관리 유물 **10건**의 명칭 (연대 추정 1건 롤백 시 24건) |
-| Q04 | 다중 홉 | 문무왕이 건립을 시작하고 신문왕이 완성한 사찰을 주제로 호국 사찰 특별전을 연다. 그 사찰은 무엇이고, 사찰 석탑에서 발견된 유물은 무엇이며, 석탑과 유물은 각각 어느 기관이 관리하는가? | 감은사 → 석탑(343, 관리 **경주시**) → 같은 Site 유물 사리장엄구(473, 관리 **국립경주박물관**) |
-| Q05 | 국소 사실 | 신라 최초의 여왕 선덕여왕을 주제로 특별전을 연다. 선덕여왕 재위기 때 건립, 창건, 완성된 문화유산들에는 무엇이 있는지 알려줘. | **11건**: 분황사 모전석탑(330)·첨성대(331)·기림사 대적광전(2365)·기림사 소조비로자나삼불좌상(2420)·황룡사지(3230)·흥륜사지(3233)·기림사진남루(13713)·경주기림사소장유물(13776)·분황사지(18175)·분황사 당간지주(20516)·기림사 응진전(22284) |
+| Q01 | 다중 홉 | 임진왜란·정유재란 때 의병으로 활동한 인물을 조명하는 특별전을 연다. 인물마다 관련된 유산은 무엇이며, 그 종목은 각각 무엇인가? | 의병 인물 **9명**(권응수·박의장은 연결 유산 없음), 연결 유산 **11건**·인물 7명: 김호(월암종택) · 최계종(육의당) · 최진립(충의당·최진립전적및유품·용산서원·신도비·정려비) · 최봉천 · 이방린 · 권복흥 · 김석견 |
+| Q02 | 다중 홉 | 신라 고분 출토 유물 특별전을 연다. 천마총·금관총·미추왕릉 지구에서 출토된 유물을 출토지별로 묶어 종목과 관리기관을 알려줘. | 천마총 **10** · 금관총 **2** · 미추왕릉 지구 **8**, 모두 국립경주박물관 (`EXCAVATED_FROM`) |
+| Q03 | 집계 | 통일신라 특별전의 출품 협의 대상을 정리하려 한다. 시대가 통일신라인 유물(유형 분류 '유물')을 관리기관별로 묶어 종목별 건수와 합계를 알려 주고, 경주시가 아닌 기관이 관리하는 유물은 명칭도 알려줘. | 합계 **25건**: 경주시 15 · 국립경주박물관 7 · 불국사 2 · 불국사박물관 1. 경주시 외 기관 10건(이 중 안압지 출토 금동판 불상은 `eraBasis` '연대 추정'이라 원문만 세면 24건) |
+| Q04 | 다중 홉 | 문무왕이 건립을 시작하고 신문왕이 완성한 사찰을 주제로 호국 사찰 특별전을 연다. 그 사찰은 무엇이고, 사찰 석탑에서 발견된 유물은 무엇이며, 석탑과 유물은 각각 어느 기관이 관리하는가? | 감은사 → 석탑(343, 관리 **경주시**) ← `FOUND_IN` ← 사리장엄구(473, 관리 **국립경주박물관**) |
+| Q05 | 국소 사실 | 신라 최초의 여왕 선덕여왕을 주제로 특별전을 연다. 선덕여왕 재위기 때 건립, 창건, 완성된 문화유산들에는 무엇이 있는지 알려줘. | **11건**(분황사 모전석탑·첨성대·기림사 계열 5건·황룡사지[건립 643·완성 645]·흥륜사지·분황사지·분황사 당간지주) + 절(Site) 기림사·분황사·흥륜사 |
 
-> 이 질문들은 이전 5개를 다듬은 것입니다(이전 질문과 기준값은 git 이력에 있습니다). 역량 질문 이름은 노트북·코드에서 `Q01`~`Q05`(검증 스크립트 안에서는 `CQ1`~`CQ5`)입니다.
-
-질문 유형은 모두 **다중 홉(글)** 계열이며, 정답 집합과 합격 기준(예: 의병 8개 중 6개 이상)은
-과거 커밋의 `CQ_md/*_proposal.md` 에 있었습니다(현재는 삭제됨, `git log -- CQ_md` 로 복원 가능).
+공통 질문 기준값: C01 **136**건 · C02 **8**건 · C03 **12**건 · C04 **8**건(전용 관계로는 3건, 나머지는 `body CONTAINS '김유신'`) · C05 통일신라 **102**건(탑 26).
 
 ---
 
-## 4. 구현한 것
+## 4. 구현한 것 (`Team_GraphRAG/`)
 
 ### 4-1. 전처리 — `heritage_preprocess.py`
 
-`heritage_raw.json` → 그래프 적재용 CSV 13종을 만듭니다. **규칙 기반**이며 LLM을 쓰지 않습니다(재현 가능).
+`heritage_raw.json` → TTL 이름의 CSV 24종. **규칙 기반**이며 LLM을 쓰지 않습니다(같은 입력은 항상 같은 그래프).
 
 ```bash
-python heritage_preprocess.py _data/heritage_raw.json out          # 기본 (시대 연대 추정 포함)
-python heritage_preprocess.py _data/heritage_raw.json out --no-infer-era   # 연대 추정 롤백
+cd Team_GraphRAG
+python heritage_preprocess.py ../_data/heritage_raw.json out
 ```
 
 | CSV | 내용 | 행 수 |
 |---|---|---|
-| `heritages` | 유산 (id·번호·이름·종목·유형·관리기관·시대·개요) | 358 |
-| `kinds` | 종목 | 12 |
-| `types` | 유형 (대분류+유형명 기준) | 82 |
-| `organizations` | 소유·관리기관 | 64 |
-| `eras` | 시대 | 6 |
-| `sites` | 사찰·고분·지구·서원·향교·암자·왕릉·마을 등 장소(이름 패턴 + 사전 `SITE_EXTRA`) | 43 |
-| `persons` / `events` | 인물 / 사건 (사전 기반) | 72 / 5 |
-| `heritage_site` | 유산 ↔ 장소(이름·사전·본문 출토·본문 지구·상위 유적). `site_role`=대표(유산 이름이 곧 그 장소 21건)/일부 | 130 |
-| `heritage_owner` | 유산 ↔ 소유자(관리기관과 같은 Organization 노드) | 확인 필요(전처리 재실행 후 기록) |
-| `heritage_person` | 유산 ↔ 인물 언급 (`role`=근거로 확정 3건, `role_est`=규칙 추정 세부 역할, `evidence`) | 306 |
-| `heritage_commemorates` | 유산 → 인물, 제향·추모·사당 등으로 기리는 대상 | 17 |
-| `heritage_tomb_of` | 능·묘 → 주인 인물 | 30 |
-| `heritage_founded_by` / `heritage_completed_by` | 건립·창건 주체 / 완성 주체 | 4 / 3 |
-| `reign_context` | 재위기에 일어난 일 (Heritage 13 + Site 3행, `kind`·`year`·`evidence`) | 16 |
-| `heritage_posthumous` | 사후 유언 관련 (관계 이름은 제안) | 2 |
-| `person_event` | 인물 → 사건 참여 (`role`·`area`·`evidence`·`source_id`) | 14 |
-| `heritage_event` | 유산 ↔ 사건 (설명문에 사건이 나온 것, `evidence`만) | 16 |
+| `heritages` | 유산 (TTL 속성 이름: `name`·`lat`·`lon`·`body`·`eraRaw`·`eraBasis`·`madeYear`·`displayName`·`aliases`) | 358 |
+| `kinds` / `types` / `organizations` / `eras` | 종목 / 유형(`path`·`name`, 가장 깊은 단계만 노드) / 기관 / 시대(삼국·신라·통일신라·고려·조선·근대) | 12 / 91 / 88 / 6 |
+| `sites` | 사찰·고분·지구·서원·향교·암자·왕릉·마을 등(이름 패턴 + 사전 `SITE_EXTRA`) | 43 |
+| `persons` / `events` | 인물(왕은 `reignStart`·`reignEnd`) / 사건 — 사전 기반 | 72 / 5 |
+| `heritage_represents_site` / `heritage_site` | 유산 이름이 곧 그 장소(대표) / 그 밖의 소속 (`REPRESENTS_SITE`·`PART_OF_SITE`) | 21 / 81 |
+| `heritage_excavated` / `heritage_found_in` | 유물의 출토지(`findspotRaw`·`part`·`evidence`) / 석탑 안에서 발견 | 28 / 2 |
+| `heritage_commemorates` · `_relic_of` · `_residence_of` | 기림 / 유품 / 살았던 집 | 17 / 1 / 3 |
+| `heritage_tomb_of` · `_founded_by` · `_completed_by` | 무덤 / 건립 시작 / 완성 | 30 / 5 / 3 |
+| `reign_context` | 재위기 연결(Heritage·Site 출발, `kind`: 창건·건립·완성·사건, `year`) | 17 |
+| `heritage_posthumous` · `person_event` · `heritage_event` | 사후 연결 / 인물→사건 / 유산→사건 | 2 / 14 / 16 |
+| `heritage_owner` | 유산 ↔ 소유자 | 358 |
 
-실행 마지막에 CQ1~5 기준값을 출력해 검증합니다.
+**설명문에서 규칙으로 뽑은 관계에는 근거 문장(`evidence`)이 붙습니다.** 사람이 설명문 근거를 확인해 정한 인물-유산 관계는 `REL_CONFIRMED`에 있습니다(월암종택·충의당·재매정 `RESIDENCE_OF`, 최진립 유품 `RELIC_OF`, 육의당 `FOUNDED_BY`).
 
-**설명문에서 추정한 값은 열 이름에 `_est`를 붙입니다**(예: `role_est`). 원문 값과 구분하기 위함입니다.
+### 4-2. 스키마(TTL)와 핵심 설계 결정
 
-### 4-2. 스키마(온톨로지) 설계
+**클래스 8개** — Heritage, Designation, HeritageType, Organization, Era, Site, Person, Event (Chunk·Activity는 팀 회의에서 제외).
 
-수업 노트북(05 → 07)의 순서를 따랐습니다: **CQ → 클래스냐 값이냐 → domain/range → coverage → Neo4j 매핑**.
+**관계 19종**
+- 표 칸: `HAS_DESIGNATION` · `OF_TYPE` · `FROM_ERA` · `MANAGED_BY` · `OWNED_BY`
+- 장소: `REPRESENTS_SITE` · `PART_OF_SITE` · `EXCAVATED_FROM` · `FOUND_IN`
+- 인물: `COMMEMORATES` · `RELIC_OF` · `RESIDENCE_OF` · `TOMB_OF` · `FOUNDED_BY` · `COMPLETED_BY` · `REIGN_CONTEXT` · `POSTHUMOUS_CONTEXT`
+- 사건: `PARTICIPATED_IN` · `RELATED_EVENT`
 
-**클래스 8개** (Chunk·Activity는 팀 회의에서 제외)
+| 결정 | 내용 |
+|---|---|
+| `MENTIONS_PERSON` 없음 | 이름만 스쳐 나오는 유산은 전용 관계 또는 `body CONTAINS`로 찾는다(C04) |
+| 장소 관계는 하나만 | 유산 이름이 곧 장소면 `REPRESENTS_SITE`, 무덤·지구·월지 출토 유물이면 `EXCAVATED_FROM`, 나머지는 `PART_OF_SITE`. 대표 판정은 `site_role()`(앞의 '경주'·공백을 뺀 이름이 Site 이름 또는 '○○ 지구'에서 '지구'를 뗀 이름과 같으면 대표, 종목은 보지 않음) |
+| 넓은 지역은 Site가 아님 | 남산·낭산·대릉원·지명(○○동)·문중은 Site로 만들지 않고 이름·본문 글자 검색으로 푼다 |
+| 유형 | `path`(1~4단을 `>`로 이음)로 상위 분류를 거른다. `level`은 TTL에 없음 |
+| 시대 6노드 + 원문 보존 | `eraRaw`(원문) · `eraBasis`(`원문` / `연대 추정`). 연대 추정 15건은 `ERA_INFERRED`(롤백: `--no-infer-era`) |
+| `REIGN_CONTEXT` | `kind`는 창건·건립·완성·사건. 재위기 판정은 선덕여왕(632~647)만. 완성·완공은 재위기 안의 연도가 있을 때 `완성` |
+| `COMPLETED_BY` 없음 ≠ 같은 왕이 완성 | 설명문이 완성한 사람을 말하지 않은 것일 뿐이다. 재위기 질문은 `REIGN_CONTEXT`로 푼다 |
+| Chunk는 그래프 밖 | 설명문 조각·임베딩은 스키마에서 제외하고 `heritage_id`로만 그래프와 연결(검색은 수업 제공 임베딩, k=4) |
 
-| 클래스 | 설명 | Neo4j 라벨 |
-|---|---|---|
-| Heritage | 문화유산 (358) | `Heritage` |
-| Designation | 종목 (국보·보물·사적 …) | `Designation` |
-| HeritageType | 유형 | `HeritageType` |
-| Organization | 소유·관리기관 | `Organization` |
-| Era | 시대 6종 | `Era` |
-| Site | 사찰·고분 등 장소 | `Site` |
-| Person | 인물 | `Person` |
-| Event | 사건 (임진왜란·정유재란 등) | `Event` |
-
-**관계 15개** (`REIGN_CONTEXT`는 Heritage·Site 양쪽에서 출발): `HAS_DESIGNATION`, `OF_TYPE`, `MANAGED_BY`, `OWNED_BY`, `FROM_ERA`, `PART_OF_SITE`, `MENTIONS_PERSON`,
-`COMMEMORATES`, `TOMB_OF`, `FOUNDED_BY`, `COMPLETED_BY`, `REIGN_CONTEXT`, `POSTHUMOUS_CONTEXT`, `PARTICIPATED_IN`, `RELATED_EVENT`
-
-#### 팀이 합의한 핵심 설계 결정
-
-| 결정 | 내용 | 이유 |
-|---|---|---|
-| **Activity 제외 → `RELATED_EVENT` + `PARTICIPATED_IN`** | 유산→사건은 `RELATED_EVENT {evidence}`, 인물→사건은 `PARTICIPATED_IN {role, area, evidence, source_id}`로 나눔 | Q01 인물 단위 질의. `area`는 설명용 속성이며 필터로 쓰지 않음 |
-| **인물 관계를 목적별로 분리** | 건립 `FOUNDED_BY`·완성 `COMPLETED_BY`·능묘 `TOMB_OF`·제향 `COMMEMORATES`·재위기 `REIGN_CONTEXT {kind, year}`·사후 `POSTHUMOUS_CONTEXT`. `MENTIONS_PERSON`은 언급 전반(`role`은 근거 확정 3건, `role_est`는 추정) | 팀 관계표 반영. 기존 `role_type`·`in_reign`·`EVENT_PERSON`·`MENTIONS_HERITAGE`는 제거 |
-| **Site '지구'** | 설명문의 "미추왕릉 지구"를 Site로 추가하고, 황남대총 유물은 지구에도 속하게 함 | Q02 출토지 '미추왕릉 지구' |
-| **종목·유형은 노드** | 값(속성)이 아니라 노드 | CQ3처럼 종목별 집계·탐색이 핵심 |
-| **시대 6노드** | 삼국·신라·통일신라·고려·조선·근대 | 원문 시대 표기가 116종이라 그대로는 노드로 부적합 |
-| **원문 보존** | `Heritage.era_raw`(원문), `Heritage.era_basis`(`원문` / `연대 추정`) | 정규화해도 원문으로 되돌리고 구분 가능 |
-| **Chunk는 그래프 밖** | 설명문 조각·임베딩은 스키마에서 제외. 그래프 밖(`heritage_emb.npy` 내적, k=4)에서 검색하고 `heritage_id`로만 그래프와 연결 | 팀 회의 결정. 벡터 인덱스 없이 numpy로 검색 |
-| **미사용 이름 제거** | `kindCode`·`bcodeName`·`isMasked`·`personType`·`mentionsEvent`·`representedBy` | CQ가 쓰지 않는 이름은 스키마에 두지 않음 |
-
-#### ⚠️ 롤백 대상 — 시대 "연대 추정" 15건
-
-원문 시대 칸이 비어 있거나 연대/세기만 적힌 유산 15건을 연대로 시대에 넣었습니다
-(세기·연대만 12건 + 근대 연도만 3건). 모두 `era_basis = '연대 추정'` 이며, CQ3처럼
-원문 기준 집계가 필요할 땐 이 값으로 구분합니다. 되돌리려면 `--no-infer-era` 로 전처리를 다시 돌리거나
-`heritage_preprocess.py`의 `# ▼▼▼ 롤백 대상` 블록(`ERA_INFERRED`, `ERA_INFERRED_EXTRA`)을 비웁니다.
-노트북 `11_…` 의 `⚠️ 롤백 대상 ①②③` 셀에 목록과 전·후 비교가 있습니다.
+TTL에 없는 확장은 `Heritage.no`(목록 번호) 하나뿐입니다.
 
 ### 4-3. 검증
 
 ```bash
-python heritage_schema_check.py
+python ttl_check.py out                 # TTL ↔ 적재 코드·CSV 열 (rdflib 필요)
+python heritage_baseline.py out ../_data/heritage_raw.json
+python heritage_load.py out --reset     # 우리 조(MP) 노드만 지우고 다시 적재, 적재 후 건수 대조
+python heritage_verify.py out           # 질문별 Cypher 실행 → 기준값 대조 + 예문·그래프 확장 점검
 ```
-
-`kg_helpers`로 확인합니다: 모든 CQ가 온톨로지로 답 가능(coverage ✅) · 안 쓰이는 이름 0 ·
-Neo4j로 매핑 안 된 항목 0 · CSV 열 ↔ 온톨로지 속성 일치(8개 클래스 모두 ✅).
 
 ---
 
 ## 5. 시작하기 (팀원용)
 
 ```bash
-# 1) 클론 & 가상환경 (수업과 같은 환경)
-git clone <새 저장소 URL>
-cd <저장소 폴더>
+git clone https://github.com/KU-CS-HTG/Heritage_GraphRAG_NoData.git
+cd Heritage_GraphRAG_NoData && git checkout taegyu
+python -m venv .venv && .venv\Scripts\activate         # macOS·Linux: source .venv/bin/activate
+python -m pip install pandas numpy neo4j rdflib python-dotenv
 
-# 0) 수업 제공 데이터를 받아 `_data/` 폴더에 둔다 (heritage_raw.json 등 — 저장소에 없음)
-# Windows: .venv\Scripts\activate  /  macOS·Linux: source .venv/bin/activate
-
-# 2) 전처리 → out/*.csv (out/ 이 없으면 새로 생성)
-python heritage_preprocess.py _data/heritage_raw.json out
-
-# 3) 스키마 검증
-python heritage_schema_check.py
+# 수업 제공 데이터를 받아 `_data/` 폴더에 둔다 (heritage_raw.json 등 — 저장소에 없음)
+cd Team_GraphRAG
+python heritage_preprocess.py ../_data/heritage_raw.json out
+python ttl_check.py out
 ```
 
-- 필요 패키지: `pandas`, `numpy`, `rdflib`, `owlrl` (수업 환경에 포함)
-- `.env`(`OPENAI_API_KEY`, `NEO4J_PASSWORD`)는 개인 PC에만 두고 **절대 커밋하지 않습니다**
-- 우리 조가 만드는 Neo4j 노드에는 **`MP` 라벨**을 추가로 붙입니다(수업 그래프와 같은 DB 공유). 마지막에 스타터 노트북 7절로 `MP` 노드만 삭제합니다
+- `.env`(`OPENAI_API_KEY`, `NEO4J_PASSWORD`, `NEO4J_URI`)는 개인 PC에만 두고 **절대 커밋하지 않습니다**.
+- 우리 조가 만드는 Neo4j 노드에는 **`MP` 라벨**을 함께 붙입니다(수업 그래프와 같은 DB 공유). 정리할 때는 `MP` 노드만 삭제합니다(`heritage_load.py --reset`).
+- 패키지는 `python -m pip`로 설치해야 지금 쓰는 가상환경에 들어갑니다.
 
 ---
 
 ## 6. 앞으로 할 일
 
-### 6-1. 팀 확인·결정이 필요한 것 (자세한 내용: `docs/heritage_schema_draft.md` 6장). 2026-12-16 관계 전면 개편: 위 관계 목록·CSV 표가 최신
+### 6-1. 팀 확인·결정이 필요한 것
 
-- [ ] **Q05(선덕여왕 재위기) 기림사 계열 5건** — 기림사가 선덕여왕 12년(643)에 창건됐다는 문장 때문에 대적광전·응진전·진남루·소조비로자나삼불좌상·소장유물이 '재위기 건립·창건'으로 잡힘. 유산 자체는 조선시대(시대 칸 참고)라 포함할지 팀이 정해야 함. 분황사 당간지주(통일신라)도 같은 경우. 이 데이터의 선덕여왕 build 11건은 모두 재위기이고 '재위기 아님'은 0건(판정 규칙은 `in_reign()` 단위 시험으로 확인)
-- [ ] **Q01 인물 사전의 박의장** — 경주판관인데 같은 문장에 '의병'이 있어 삼괴정(7743)의 의병 인물로 들어감
-- [ ] **인물 사전 누락 점검** — 사전(72명)에 없는 인물이 설명문에 있는지
-- [ ] **역할 규칙 정확도** — 건립·창건/완성/능묘/유언/언급 분류 샘플 검수
-- [ ] **알려진 오류: 박의장** — 경주판관인데 역할이 '의병'으로 표시됨 (CQ1 결과에 영향이 있는지 확인 필요)
-- [ ] **진덕여왕릉·보리사마애석불** — 둘 다 '언급'으로 분류됨, CQ5 포함 여부
-- [ ] **Site 추출 규칙** — `…사지/사/총` 패턴의 오탐·누락 (삼안총·정사·서사는 이미 제외)
-- [ ] **CQ4 석탑→유물 연결** — `MENTIONS_HERITAGE` 제거로 '같은 Site의 유물'로 대체(감은사는 유물이 473 하나라 맞지만 일반성은 약함)
-- [ ] **`POSTHUMOUS_CONTEXT` 이름** — 제안일 뿐, 팀과 확정 필요
-- [ ] **키(key) 선택** — `heritage_id`(raw `id`) 유지 여부
-- [ ] **시대 롤백 여부** — `연대 추정` 15건을 최종 유지할지 (CQ3: 102건 vs 99건)
-- [ ] 경계가 애매한 3327(황성동 고분) 시대 분류
+- [ ] **TTL을 한 벌로 합치기** — `yun` 브랜치 TTL과 `Team_GraphRAG`의 TTL이 서로 다르게 고쳐져 있다(`gh:kind`: yun은 `창건(설)` 포함, 우리는 `완성` 추가 / `REPRESENTS_SITE` 설명 / `PART_OF_SITE`의 `source_id`).
+- [ ] **통합 결정안 투표(D1~D10, A1~A4)** — 결과에 따라 `REIGN_CONTEXT` 확대(`REIGNS`), 장소 관계 규칙, 미추왕릉 연결 대상(우리: 미추왕릉 지구, yun: 대릉원)을 고친다.
+- [ ] **Q05 기림사 계열 5건·분황사 당간지주** — 사찰 창건 기록이 선덕여왕 재위기라 잡히지만 유산 자체는 조선·통일신라시대. 포함할지.
+- [ ] **인물 사전(72명) 누락** — 설총·김대성 등 사전에 없는 인물은 노드가 되지 않는다(질문은 글자 검색으로 풀어야 함).
+- [ ] **시대 '연대 추정' 15건** — 유지할지(통일신라 102건 vs 원문만 99건). 경계가 애매한 황성동 고분(3327)·용강동 고분(3313) 포함.
+- [ ] **육의당(별장) → 최계종을 `FOUNDED_BY`로 둔 것**, `displayName` 해석, `reignStart`·`reignEnd`(일반 지식) 확정.
+- [ ] **Site 기준** — 서원·향교·암자·왕릉·마을을 Site로 인정한 13곳(`SITE_EXTRA`), 지역 Site를 만들지 않는 방침.
+- [ ] **알려진 오탐** — 규칙이 추정한 역할 일부(예: 김유신묘의 문무왕 '건립·창건')는 질의에 쓰이지 않지만 검수 필요(루트 파이프라인의 `MENTIONS_PERSON` 설명 참고).
 
-### 6-2. 구현 단계 (스타터 노트북 일정 기준)
+### 6-2. 일정
 
-| 일정 | 작업 | 내용 |
-|---|---|---|
-| 12/14 | 1. 설계 기록 | 스타터 1절에 온톨로지·결정 사항 옮겨 적기 (`heritage_schema_draft.md` 활용) |
-| 12/15 | 2. 정형 칸 적재 | `heritage_schema.cypher` 로 제약·인덱스 생성 → `out/*.csv` 적재 (`MP` 라벨) |
-| 12/15 | 3. 그래프 점검 | 노드·관계 수를 CSV 행 수와 대조, CQ1~5 Cypher 결과를 3장 기준값과 비교 |
-| 12/16 | 4. 설명문에서 붙이기 | 인물·사건(`RELATED_EVENT`)·참조 관계를 설명문 기반으로 보강 (역할 오류 수정 포함) |
-| 12/17 | 5. GraphRAG | 그래프 밖 벡터 검색(`heritage_emb.npy` 내적, k=4) → 청크의 `heritage_id`로 그래프 조회 → 답변 생성 |
-| — | 6. 질문 실행 | 공통 질문 5개 + 조별 CQ 5개 실행, 결과 저장 |
-| — | 7. 정리 | `MP` 노드만 삭제 |
+| 일정 | 작업 |
+|---|---|
+| 12/16 | 세 갈래(`taegyu` · `yun` · TTL) 비교, 통합 결정안 작성 |
+| 12/17 | 투표·결정 → 결과 반영 → 재적재·검증 → 노트북으로 공통·역량 질문 실행·판정 |
+| 12/18 오전 | 숨은 질문 공개. **설계·적재·예문 동결** |
+| 12/18 | 숨은 질문 실행 → 조별 비교 → 회고 |
 
 ### 6-3. 주의할 점
 
-- `heritage_schema.cypher` 의 **CQ Cypher는 아직 Neo4j에서 실행해 보지 않았습니다.** 적재 시 오류가 나면 수정이 필요합니다.
-- 조별 비교를 위해 **청크·임베딩 파일, 임베딩 모델(`BAAI/bge-m3`, normalize), 벡터 검색 k=4, LLM temperature 0** 은 바꾸지 않습니다 (수업 제공 `_data/README.md`).
-- 설명문에서 추정한 값(`_est`)은 정답으로 단정하지 말고 근거(`evidence`)와 함께 확인합니다.
-- CQ5(선덕여왕)는 정답 집합이 키워드 언급 건수와 거의 같아서 다중 홉 변별력이 약합니다 — 질문 설계 시 감안.
+- 조별 비교를 위해 **청크·임베딩 파일, 임베딩 모델(`BAAI/bge-m3`, normalize), 벡터 검색 k=4, LLM temperature 0**은 바꾸지 않습니다.
+- 규칙으로 추정한 값은 정답으로 단정하지 말고 근거(`evidence`)와 함께 확인합니다.
+- 노션 안내문의 규칙: 숨은 질문을 받은 뒤에는 설계·적재·예문을 바꾸지 않습니다. 예문(최대 3개)에는 공통·역량 질문을 넣지 않습니다.
 
 ---
 
 ## 7. 작업 규칙
 
-- PR 제목·본문은 **한국어**로 작성합니다. 개발 브랜치에서 작업하고 `main`으로 PR을 보냅니다.
-- 설계 문서는 `docs/` 에 둡니다.
-- `.env`, `__pycache__/`, `.venv/`, **`_data/`, `out/` (데이터·파생 데이터)** 는 커밋하지 않습니다(`.gitignore`). 노트북은 실행 결과(출력)를 지우고 커밋합니다.
+- 개발 브랜치(`taegyu`)에서 작업하고 `main`으로 PR을 보냅니다. PR 제목·본문은 **한국어**로 작성합니다. `yun` 브랜치는 `main`과 합치지 않습니다.
+- 설계 기록은 `docs/`에 둡니다(현재 문서는 TTL 이전 설계 기준이라, 최신 내용은 `Team_GraphRAG/README.md`와 이 README를 따릅니다).
+- `.env`, `__pycache__/`, `.venv/`, **`_data/`, `out/` (데이터·파생 데이터), `결과/`** 는 커밋하지 않습니다(`.gitignore`). 노트북은 실행 결과(출력)를 지우고 커밋합니다.
+
+---
+
+## 8. 다른 구현과의 비교 (`yun` 브랜치)
+
+같은 TTL(라벨 8종·관계 19종)을 쓰지만 설명문에서 인물·장소·사건을 뽑는 방식이 다릅니다.
+
+| | `taegyu` (`Team_GraphRAG`) | `yun` |
+|---|---|---|
+| 설명문 추출 | 규칙·사전(LLM 없음), 재현 가능 | LLM 추출 + 근거 검증 + 이름 통일 + 수동 보정 표 |
+| 인물 · 사건 · 장소 | 72 · 5 · 43 | 122 · 18 · 108 |
+| 넓은 지역(남산·낭산) | Site를 만들지 않음 | 지역 Site를 만들고 `AREA_MEMBERS`로 연결 |
+| 대표/일부 구분 | 이름 일치 규칙(`site_role`) | LLM 판단 + 수동 `REPRESENTS` 표 |
+| 검증 도구 | 기준값·질의 대조·TTL 점검 | 추출 단계의 근거 검증 |
+| GraphRAG 실행 | 설정 파일 + 노트북 | `ask.py` |
