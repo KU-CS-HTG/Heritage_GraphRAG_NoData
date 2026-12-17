@@ -167,7 +167,8 @@ python ask.py --file 역량질문.json --tag cq        # 역량 질문 5개 → 
 | 사건 | PARTICIPATED_IN | 인물이 사건에 참여 (인물 → 사건, `role` 속성) |
 | | RELATED_TO | 유산이 사건과 관련됨 |
 
-관계마다 `evidence`(근거가 된 설명문 구절)가 붙어 있고, 그 구절이 다른 유산의 설명문에서 왔으면 `source_id`에 그 유산 id가 있습니다.
+관계마다 `evidenceid`(근거 구절이 든 설명문 청크 id, 예: `…-C02`)가 붙어 있고, 그 구절이 다른 유산의 설명문에서 왔으면 `source_id`에 그 유산 id가 있습니다.
+근거 문장 자체는 그래프에 넣지 않았습니다. 적재 후 `결과/extracted_final.json`에서 볼 수 있습니다.
 
 ---
 

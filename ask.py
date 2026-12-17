@@ -141,7 +141,7 @@ SCHEMA_NOTES = """
 - Heritage.name은 공식 명칭이다(예: '경주 첨성대', '경주 불국사 다보탑'). Heritage.chunkId는 이 유산 설명문을 나눈 청크의 id 목록이다(예: ['…-C01', '…-C02']). 묻지 않으면 결과로 돌려주지 않는다.
 - 한 유산에 관리기관 · 장소 · 인물이 여러 개 붙을 수 있다. 유산 목록은 collect(DISTINCT ...)로 묶으면 유산 하나가 한 행이 된다.
 - Person(인물) · Site(장소: 사찰·절터·무덤·출토지·박물관) · Event(사건: 전쟁·난·침입)는 설명문에서 LLM이 뽑아 붙인 노드다.
-  설명문에서 붙인 관계에는 evidence(설명문 근거 구절)가 있다. 답의 근거를 보이려면 r.evidence를 함께 돌려준다.
+  설명문에서 붙인 관계에는 evidenceid(근거 구절이 든 설명문 청크의 id, 예: '…-C02')가 있다. 근거 문장 자체는 그래프에 없다. 답의 근거를 보이려면 r.evidenceid를 함께 돌려준다.
   인물과 이어진 관계는 뜻이 다르다: TOMB_OF(무덤의 주인) · COMMEMORATES(기리는 곳) · FOUNDED_BY(건립 시작) · COMPLETED_BY(완성)
   · DURING_REIGN_OF(그 왕의 재위기의 것, r.kind · r.year)
   · BELONGED_TO(그 인물의 유품) · RESIDENCE_OF(그 인물이 살았던 집·집터).
@@ -170,12 +170,12 @@ SCHEMA_NOTES = """
 - DURING_REIGN_OF.kind 값은 '건립' · '창건' · '완성' · '창건(설)' · '사건' 다섯 가지다.
   '완성'은 재위기에 완공된 것(예: 경주 황룡사지 9층 목탑), '창건(설)'은 설명문이 '…로 보기도 한다'처럼 설로만 전하는 창건, '사건'은 재위기에 그곳에서 있었던 일이다.
 - '○○왕 재위기에 건립 · 창건 · 완성된 유산'은 유산에 바로 붙은 DURING_REIGN_OF만 본다 —
-  (h:Heritage)-[r:DURING_REIGN_OF]->(p:Person {name: '○○'}) WHERE r.kind IN ['건립', '창건', '창건(설)', '완성']. kind · year · evidence를 함께 돌려준다.
+  (h:Heritage)-[r:DURING_REIGN_OF]->(p:Person {name: '○○'}) WHERE r.kind IN ['건립', '창건', '창건(설)', '완성']. kind · year · evidenceid를 함께 돌려준다.
   장소를 거치는 (h)-[:LOCATED_IN|REPRESENTS]->(:Site)-[:DURING_REIGN_OF]->(p)는 쓰지 않는다 — 장소의 DURING_REIGN_OF는 '절의 창건 시기'일 뿐 그 절에 있는 개별 유산(후대 건물 · 불상 · 불화)이 그때 만들어졌다는 뜻이 아니다.
 - 왕과 '관련된 유산'처럼 연결 종류를 정하지 않은 질문은 유산이 속하거나 대표하는 장소를 거치는 길 (h)-[:LOCATED_IN|REPRESENTS]->(s:Site)-[:DURING_REIGN_OF]->(p)도 함께 찾고, 어느 길인지와 장소 이름을 결과 열로 돌려준다.
 - 유산 자체의 시기는 Heritage.createdIn(원문 시대 칸의 연도 — 대부분 비어 있음), ORIGINATED_IN 관계의 r.source(원문 시대 표기)로도 볼 수 있다.
 - 관계 속성 role · kind는 LLM이 쓴 자유 기술이라 값이 제각각이다. 역할로 거를 때는 그 역할이 붙은 관계 하나에만 조건을 걸고(예: 사건 참여 역할이면 PARTICIPATED_IN에만),
-  r.role과 r.evidence를 함께 본다(예: pr.role CONTAINS '의병' OR pr.evidence CONTAINS '의병'). 그 인물과 이어진 유산 쪽 관계에는 역할 조건을 걸지 않는다.
+  r.role로 본다(예: pr.role CONTAINS '의병'). evidenceid는 청크 id라 역할을 거르는 데 쓰지 않는다. 그 인물과 이어진 유산 쪽 관계에는 역할 조건을 걸지 않는다.
 - 유형 분류 4단은 Heritage 속성 g(1단) · b(2단) · m(3단) · s(4단)이고 원문 그대로다(빈칸은 값 없음 = null). 유형 노드와 OF_TYPE 관계는 없다.
   유형은 항상 g · b · m · s 속성으로 거른다. 같은 이름이 여러 단계에 있다(예: '무덤'은 b와 m 모두).
   '아님' 조건은 coalesce(h.s, '') <> '…' 로 쓴다(그냥 <>면 빈칸 유산이 빠짐).
@@ -204,11 +204,11 @@ def value_notes() -> str:
 # 공통 질문 · 우리 역량 질문과 다른 질문으로 3개까지 — (질문, Cypher)
 EXAMPLES = [
     ("병자호란에 참여한 인물을 인물별로 나누고, 각 인물과 이어진 유산과 그 관계를 알려줘.",
-     """MATCH (p:Person)-[pr:PARTICIPATED_IN]->(e:Event {name: '병자호란'}) MATCH (h:Heritage)-[r]->(p) RETURN p.name AS 인물, pr.role AS 참여역할, h.name AS 유산, type(r) AS 유산과의관계, r.evidence AS 근거 ORDER BY 인물 LIMIT 50"""),
+     """MATCH (p:Person)-[pr:PARTICIPATED_IN]->(e:Event {name: '병자호란'}) MATCH (h:Heritage)-[r]->(p) RETURN p.name AS 인물, pr.role AS 참여역할, h.name AS 유산, type(r) AS 유산과의관계, r.evidenceid AS 근거청크 ORDER BY 인물 LIMIT 50"""),
     ("분황사에 속한 유산과 각 유산의 관리기관은?",
      """MATCH (h:Heritage)-[:LOCATED_IN]->(s:Site {name: '분황사'}) OPTIONAL MATCH (h)-[:MANAGED_BY]->(o:Organization) RETURN s.name AS 장소, h.name AS 유산, collect(DISTINCT o.name) AS 관리기관 LIMIT 50"""),
     ("진흥왕과 이어진 유산을 직접 연결과 장소를 거친 연결로 나눠 알려줘.",
-     """MATCH (p:Person {name: '진흥왕'}) MATCH (h:Heritage) WHERE EXISTS { (h)-->(p) } OR EXISTS { (h)-[:LOCATED_IN|REPRESENTS]->(:Site)-[:DURING_REIGN_OF]->(p) } OPTIONAL MATCH (h)-[r]->(p) OPTIONAL MATCH (h)-[:LOCATED_IN|REPRESENTS]->(s:Site)-[r2:DURING_REIGN_OF]->(p) RETURN h.name AS 유산, collect(DISTINCT type(r) + coalesce('(' + r.kind + ')', '')) AS 직접관계, collect(DISTINCT r.evidence) AS 직접근거, collect(DISTINCT s.name) AS 경유장소, collect(DISTINCT r2.evidence) AS 장소근거, h.createdIn AS 유산연도, head([(h)-[o:ORIGINATED_IN]->() | o.source]) AS 원문시대 LIMIT 50"""),
+     """MATCH (p:Person {name: '진흥왕'}) MATCH (h:Heritage) WHERE EXISTS { (h)-->(p) } OR EXISTS { (h)-[:LOCATED_IN|REPRESENTS]->(:Site)-[:DURING_REIGN_OF]->(p) } OPTIONAL MATCH (h)-[r]->(p) OPTIONAL MATCH (h)-[:LOCATED_IN|REPRESENTS]->(s:Site)-[r2:DURING_REIGN_OF]->(p) RETURN h.name AS 유산, collect(DISTINCT type(r) + coalesce('(' + r.kind + ')', '')) AS 직접관계, collect(DISTINCT r.evidenceid) AS 직접근거청크, collect(DISTINCT s.name) AS 경유장소, collect(DISTINCT r2.evidenceid) AS 장소근거청크, h.createdIn AS 유산연도, head([(h)-[o:ORIGINATED_IN]->() | o.source]) AS 원문시대 LIMIT 50"""),
 ]
 
 

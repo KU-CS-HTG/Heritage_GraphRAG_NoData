@@ -41,6 +41,10 @@ MODEL = "gpt-6-luna"
 llm = ChatOpenAI(model=MODEL, reasoning_effort="none", temperature=0)
 heritage = json.loads((BASE / "_data" / "heritage_raw.json").read_text(encoding="utf-8"))
 HERITAGE = {h["id"]: h for h in heritage}
+CHUNKS = defaultdict(list)          # 유산 id → 설명문 청크(순서대로). 관계 속성 evidenceid(근거 구절이 든 청크 id)를 찾는 데 쓴다
+for c in sorted(json.loads((BASE / "_data" / "heritage_chunks.json").read_text(encoding="utf-8")),
+                key=lambda c: (c["heritage_id"], c["order"])):
+    CHUNKS[c["heritage_id"]].append(c)
 
 # ---------------------------------------------------------------------
 # 1. 추출 틀 — TTL에서 설명문으로 붙이는 관계 13종
@@ -590,10 +594,14 @@ def attach(raw: list[dict]):
         run(f"""UNWIND $rows AS r MERGE (x:{label}:MP {{name: r.name}})
                 SET x.aliases = r.aliases, x.reignStart = r.reignStart, x.reignEnd = r.reignEnd""", rows=rows)   # 재위 연도는 LLM 일반 지식(TTL 설명에 적음)
 
-    props = ("evidence", "role", "kind", "year", "area", "findspot_raw", "part")
+    props = ("role", "kind", "year", "area", "findspot_raw", "part")    # 근거 문장(evidence)은 JSON에만 두고 그래프에는 청크 id(evidenceid)를 넣는다
     by_shape = defaultdict(list)
     for t in final:
         p = {k: t[k] for k in props if t.get(k) not in (None, "")}
+        ev = re.sub(r"\s+", "", t["evidence"])
+        hit = [c["chunk_id"] for c in CHUNKS[t.get("evidence_from") or t["id"]] if ev in re.sub(r"\s+", "", c["text"])]
+        if hit:
+            p["evidenceid"] = hit[0]
         if "findspot_raw" in p:
             p["findspotRaw"] = p.pop("findspot_raw")
         if t["relation"] == "PARTICIPATED_IN":
