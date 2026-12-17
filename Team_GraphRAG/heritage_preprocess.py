@@ -438,6 +438,16 @@ SITE_EXTRA = {
     "성덕왕릉": r"성덕왕릉",
     "동궁과 월지": r"월지|안압지",       # 안압지 출토 유물의 출토지
     "양동마을": r"양동(?:마을|\s|의)",
+    "대릉원": r"대릉원",                # '경주 대릉원 일원' — 지정 이름이 '○○ 일원'이면 그 곳을 대표한다
+    "감산사": r"감산사",                # 감산사지 삼층석탑 · 감산사 석조비로자나불좌상 (탑과 불상이 함께 있는 절)
+}
+# 장소 별칭(같은 곳은 노드 하나) — 유산 이름이 별칭과 같아도 그 장소의 대표다
+SITE_ALIAS = {
+    "동궁과 월지": ["월지", "안압지"],
+    "양동마을": ["양동 마을"],
+    "월성": ["반월성"],
+    "사천왕사": ["신유림"],
+    "미추왕릉 지구": ["미추왕릉"],
 }
 SITE_EXTRA_RX = {k: re.compile(v) for k, v in SITE_EXTRA.items()}
 
@@ -448,10 +458,10 @@ def canon(s: str) -> str:
 
 
 def site_role(heritage_name: str, site_name: str) -> str:
-    """유산이 그 장소를 '대표'하는가, 장소의 '일부'인가. 이름이 장소 이름(또는 '○○ 지구'에서 '지구'를 뗀 이름, 절터면 '○○사지')과 같으면 대표.
+    """유산이 그 장소를 '대표'하는가, 장소의 '일부'인가. 이름이 장소 이름(또는 장소+'지'·'일원', '○○ 지구'에서 '지구'를 뗀 이름, 별칭)과 같으면 대표.
     종목(사적 등)은 보지 않는다 — 경주향교(시도유형문화유산)·독락당(보물)·양동마을(국가민속)도 대표 유산이기 때문이다."""
     n, s = canon(heritage_name), canon(site_name)
-    cands = {s, s + "지"}
+    cands = {s, s + "지", s + "일원"} | {canon(a) for a in SITE_ALIAS.get(site_name, [])}
     if site_name.endswith(" 지구"):
         cands.add(canon(site_name[: -len(" 지구")]))
     return "대표" if n in cands else "일부"
@@ -471,7 +481,7 @@ def sites_from_text(text: str) -> list[str]:
 
 # ── CQ3 — 시대 묶음(Era 6개) ────────────────────────────────
 # 원문(ccceName)은 116종이라 Heritage.era_raw에 그대로 두고, 같은 시대끼리 묶는 Era 노드는 6개만 둔다.
-# 묶은 근거는 Heritage.era_basis에 남긴다 — '원문'(원문에 시대 이름이 있다) / '연대 추정'(연대·세기만 있어 사람이 정했다).
+# 묶은 근거는 Heritage.era_basis에 남긴다 — '원문'(원문에 시대 이름이 있다) / '연도 환산'(연도·세기만 있어 계산했다 — 조성·제작·건립·인출 연도만, 보수·중수는 제외). '본문 기재'는 사람이 확인한 뒤에만 쓰므로 지금은 0건.
 # '통일신라 포함' 같은 원문 조건 질문은 era_raw로, 시대 단위 질문은 Era로 푼다.
 ERA_NODES = ["삼국", "신라", "통일신라", "고려", "조선", "근대"]
 ERA_ID = {name: f"E{i:02d}" for i, name in enumerate(ERA_NODES, start=1)}
@@ -496,7 +506,7 @@ def era_from_text(raw: str | None) -> str | None:
     return None
 
 
-# ▼▼▼ 롤백 대상 — 연대·세기만 적혀 있어 사람이 시대를 정한 것(era_basis = '연대 추정') ▼▼▼
+# ▼▼▼ 롤백 대상 — 연대·세기만 적혀 있어 사람이 시대를 정한 것(era_basis = '연도 환산') ▼▼▼
 # {no: (시대, 근거)}.  이 표를 비우거나 `--no-infer-era`로 돌리면 이 유산들은 Era 관계가 없어지고 era_raw만 남는다.
 ERA_INFERRED: dict[str, tuple[str, str]] = {
     # 세기·연대만 적힌 것 (9건)
@@ -524,12 +534,12 @@ ERA_INFERRED_EXTRA: dict[str, tuple[str, str]] = {
 
 
 def era_of(no: str, raw: str | None, infer: bool) -> tuple[str | None, str | None]:
-    """(시대 노드 이름, 근거) — 근거는 '원문' · '연대 추정' · None(묶지 않음)."""
+    """(시대 노드 이름, 근거) — 근거는 '원문' · '연도 환산' · None(묶지 않음)."""
     e = era_from_text(raw)
     if e:
         return e, "원문"
     if infer and no in {**ERA_INFERRED, **ERA_INFERRED_EXTRA}:
-        return {**ERA_INFERRED, **ERA_INFERRED_EXTRA}[no][0], "연대 추정"
+        return {**ERA_INFERRED, **ERA_INFERRED_EXTRA}[no][0], "연도 환산"
     return None, None
 
 
@@ -540,12 +550,11 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     kinds: dict[str, dict] = {}
-    types: dict[tuple, dict] = {}
     orgs: dict[str, dict] = {}
     sites: dict[str, dict] = {}
     heritages = []
     hid_g: dict[str, str | None] = {}                                      # 유산 id → 1단 분류(유물 · 유적건조물 …)
-    hid_type: dict[str, str | None] = {}                                   # 유산 id → 유형 이름(가장 깊은 단)
+    hid_s: dict[str, str | None] = {}                                      # 유산 id → 4단 분류(탑 · 불상 …)
     hid_text: dict[str, str] = {}
     h_site, h_event, h_owner = [], [], []
     h_relic, h_resid = [], []                                              # RELIC_OF · RESIDENCE_OF
@@ -561,14 +570,11 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
         kind = clean(rec["ccmaName"])
         kinds.setdefault(kind, {"name": kind})
 
-        # 유형 — 1~4단 분류를 '>'로 이은 path가 같으면 한 노드(유산이 실제로 붙은 분류만). name = 가장 깊은 단의 이름(TTL에는 level이 없다)
-        segs = [x for x in (clean(rec.get(k)) for k in ("gcodeName", "bcodeName", "mcodeName", "scodeName")) if x]
-        tpath = ">".join(segs)
-        if tpath and tpath not in types:
-            types[tpath] = {"type_id": f"T{len(types) + 1:03d}", "name": segs[-1], "path": tpath}
-        g = segs[0] if segs else None
+        # 유형 — 노드가 아니라 유산 속성 g(1단)·b(2단)·m(3단)·s(4단). 원문 gcodeName·bcodeName·mcodeName·scodeName 그대로, 빈칸은 None(null)
+        # 원문의 반복('무덤>무덤', '전적류>전적류')은 고치지 않는다
+        g, b, m, s = (clean(rec.get(k)) or None for k in ("gcodeName", "bcodeName", "mcodeName", "scodeName"))
         hid_g[hid] = g
-        hid_type[hid] = segs[-1] if segs else None
+        hid_s[hid] = s
 
         admin = clean(rec["ccbaAdmin"])
         orgs.setdefault(admin, {"org_id": f"O{len(orgs) + 1:03d}", "name": admin})
@@ -586,7 +592,7 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
                           "aliases": hanja or None,                                  # 다른 이름 — 한자 명칭(ccbaMnm2). 여러 개면 '|'로 잇는다
                           "eraRaw": era_raw, "eraBasis": era_basis, "madeYear": made_year(era_raw),
                           "lat": to_coord(rec.get("latitude")), "lon": to_coord(rec.get("longitude")), "body": text,
-                          "kind_name": kind, "type_id": types[tpath]["type_id"] if tpath else None,
+                          "g": g, "b": b, "m": m, "s": s, "kind_name": kind,
                           "org_id": orgs[admin]["org_id"], "era_id": ERA_ID[era_name] if era_name else None})
         hid_text[hid] = text
 
@@ -656,14 +662,57 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
                 if site_role(h["name"], site_name) == "대표" and not any(r["heritage_id"] == h["heritage_id"] and r["site_id"] == sv["site_id"] for r in h_site):
                     h_site.append({"heritage_id": h["heritage_id"], "site_id": sv["site_id"], "rule": "이름(지구)", "site_role": "대표"})
 
-    # 장소 관계 — TTL: 대표 유산은 REPRESENTS_SITE, 유물의 출토지는 EXCAVATED_FROM, 그 밖의 일부는 PART_OF_SITE (한 (유산, 장소)에는 하나만)
+    # ④ 이름 규칙 — 이름이 장소 이름으로 시작하고 뒤에 말이 더 있으면 그 장소에 속한다('기림사삼층석탑' → 기림사). 이미 걸린 (유산, 장소)는 건너뛴다
+    have = {(r["heritage_id"], r["site_id"]) for r in h_site}
+    for site_name, sv in sites.items():
+        cs = canon(site_name)
+        if len(cs) < 3:
+            continue
+        for h in heritages:
+            cn = canon(h["name"])
+            if cn.startswith(cs) and len(cn) > len(cs) and (h["heritage_id"], sv["site_id"]) not in have:
+                h_site.append({"heritage_id": h["heritage_id"], "site_id": sv["site_id"], "rule": "이름(접두)", "site_role": site_role(h["name"], site_name)})
+                have.add((h["heritage_id"], sv["site_id"]))
+
+    # ② FOUND_IN — 유물이 어느 석탑 안에서 발견됐다고 설명문이 말하고(발견·출토 + 탑), 그 석탑 이름이 유물 이름 또는 설명문에 나오며, 같은 장소에 속할 때.
+    #    그 밖에 유물 이름에 다른 지정 유산의 이름이 들어 있으면(가장 긴 이름) 그 유산 안의 유물이다.
+    site_of: dict[str, set] = {}
+    for r in h_site:
+        site_of.setdefault(r["heritage_id"], set()).add(r["site_id"])
+    towers = [h for h in heritages if hid_s.get(h["heritage_id"]) == "탑"]
+    h_foundin = []
+    for h in heritages:
+        u = h["heritage_id"]
+        if hid_g.get(u) != "유물":
+            continue
+        sent = next((sn for sn in split_sentences(hid_text[u]) if re.search(r"발견|출토", sn) and "탑" in sn), None)
+        hit = False
+        for tw in (towers if sent else []):
+            tn = squash(re.sub(r"^경주\s*", "", tw["name"]))
+            if (site_of.get(u, set()) & site_of.get(tw["heritage_id"], set())) and (tn in squash(h["name"]) or tn in squash(hid_text[u])):
+                h_foundin.append({"heritage_id": u, "target_id": tw["heritage_id"], "evidence": sent[:200]})
+                hit = True
+        if hit:
+            continue
+        un = squash(h["name"])
+        cands = [(len(squash(re.sub(r"^경주\s*", "", o["name"]))), o) for o in heritages
+                 if o["heritage_id"] != u and len(squash(re.sub(r"^경주\s*", "", o["name"]))) >= 4
+                 and squash(re.sub(r"^경주\s*", "", o["name"])) in un]
+        if cands:
+            o = max(cands, key=lambda x: x[0])[1]
+            h_foundin.append({"heritage_id": u, "target_id": o["heritage_id"], "evidence": f"유물 이름에 '{o['name']}'이 들어 있다"})
+    in_heritage = {r["heritage_id"] for r in h_foundin}                  # ② 이 걸린 유물에는 장소 관계(소속)를 만들지 않는다
+
+    # 장소 관계 — 한 (유산, 장소)에는 하나만. 순서: ①대표(REPRESENTS_SITE) → ②FOUND_IN → ③출토지 유물(EXCAVATED_FROM) → ④소속(PART_OF_SITE {basis}) → ⑤설명문(위치)
     sid_name = {v["site_id"]: k for k, v in sites.items()}
-    hid_name = {h["heritage_id"]: h["name"] for h in heritages}
     h_part, h_repr, h_exc = [], [], []
+    NAME_RULES = ("이름", "사전", "이름(지구)", "이름(접두)")           # 이름으로 정한 소속 = basis '명칭', 나머지(설명문)는 '위치'
     for r in h_site:
         sname = sid_name[r["site_id"]]
         if r["site_role"] == "대표":
             h_repr.append({"heritage_id": r["heritage_id"], "site_id": r["site_id"], "rule": r["rule"]})
+        elif r["heritage_id"] in in_heritage:
+            continue
         elif hid_g.get(r["heritage_id"]) == "유물" and is_excavation_site(sname):
             text_ = hid_text[r["heritage_id"]]
             raw_spot, evid = findspot(text_, sname)
@@ -671,25 +720,8 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
             h_exc.append({"heritage_id": r["heritage_id"], "site_id": r["site_id"], "findspotRaw": raw_spot,
                           "part": f"{pm.group(1)}점 중 {pm.group(2)}점" if pm else None, "evidence": evid})
         else:
-            h_part.append({"heritage_id": r["heritage_id"], "site_id": r["site_id"], "rule": r["rule"]})
-
-    # FOUND_IN — 유물이 어느 석탑 안에서 발견됐다고 설명문이 말하고(발견·출토 + 탑), 그 석탑 이름이 유물 이름 또는 설명문에 나오며, 같은 장소에 속할 때
-    site_of: dict[str, set] = {}
-    for r in h_site:
-        site_of.setdefault(r["heritage_id"], set()).add(r["site_id"])
-    towers = [h for h in heritages if hid_type.get(h["heritage_id"]) == "탑"]
-    h_foundin = []
-    for h in heritages:
-        u = h["heritage_id"]
-        if hid_g.get(u) != "유물":
-            continue
-        sent = next((sn for sn in split_sentences(hid_text[u]) if re.search(r"발견|출토", sn) and "탑" in sn), None)
-        if not sent:
-            continue
-        for t in towers:
-            tn = squash(re.sub(r"^경주\s*", "", t["name"]))
-            if (site_of.get(u, set()) & site_of.get(t["heritage_id"], set())) and (tn in squash(h["name"]) or tn in squash(hid_text[u])):
-                h_foundin.append({"heritage_id": u, "target_id": t["heritage_id"], "evidence": sent[:200]})
+            h_part.append({"heritage_id": r["heritage_id"], "site_id": r["site_id"], "rule": r["rule"],
+                           "basis": "명칭" if r["rule"] in NAME_RULES else "위치"})
 
     # 재위기 연결 정리: 절이 창건된 경우(kind '창건')는 유산 줄(Heritage → Person)에 더해, 그 절(Site) → Person도 한 줄 만든다
     reign_out: list[dict] = []
@@ -726,7 +758,6 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
     tables = {
         "heritages": pd.DataFrame(heritages),
         "kinds": pd.DataFrame(kinds.values()),
-        "types": pd.DataFrame(types.values()),
         "organizations": pd.DataFrame(orgs.values()),
         "eras": pd.DataFrame([{"era_id": ERA_ID[n], "name": n} for n in ERA_NODES]),
         "sites": pd.DataFrame(sites.values()),
@@ -781,9 +812,9 @@ def check(t: dict[str, pd.DataFrame]) -> None:
         print(f"Q02 {site} 출토 유물 {len(ids)}건(EXCAVATED_FROM) · 관리기관 {adm}")
 
     en = t["eras"].set_index("era_id").name
-    tp = t["types"].set_index("type_id").path
     tn = h[h.era_id.map(en) == "통일신라"]
-    rel_ = tn[tn.type_id.map(tp).fillna("").str.startswith("유물")]
+    rel_ = tn[tn.g == "유물"]
+    print(f"C05 통일신라 g별 {tn.g.value_counts().to_dict()} · 무덤 b='무덤' {int((h.b == '무덤').sum())} / 왕릉 m='왕실무덤' {int((h.m == '왕실무덤').sum())}")
     print(f"Q03 통일신라 유물 {len(rel_)}건 · 종목별 {rel_.kind_name.value_counts().to_dict()}")
     only = rel_[rel_.eraBasis == "원문"]
     print(f"    (원문으로 묶인 것만 {len(only)}건) · 통일신라 전체 {len(tn)}건(원문만 {int((tn.eraBasis == '원문').sum())}건) · 시대 관계 없음 {int(h.era_id.isna().sum())}건")

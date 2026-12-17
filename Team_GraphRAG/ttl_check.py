@@ -2,7 +2,7 @@
 실행: python ttl_check.py [전처리 출력 폴더(기본 out)]      필요한 패키지: rdflib, pandas
 확인하는 것
   1) 적재하는 노드 속성이 모두 TTL에 있는가(TTL에 없는 것은 목록으로 보여 준다 — 의도한 확장인지 본다)
-  2) 적재하는 관계 19종이 TTL의 관계와 이름·출발·도착이 같은가, 빠지거나 더한 관계는 없는가
+  2) 적재하는 관계 18종이 TTL의 관계와 이름·출발·도착이 같은가, 빠지거나 더한 관계는 없는가
   3) 관계 속성(evidence · kind · year …)이 TTL이 '쓰는 관계'로 적은 곳에만 붙었는가
   4) 노드 CSV의 열이 TTL 속성 또는 표끼리 잇는 열(*_id)뿐인가
 """
@@ -87,7 +87,7 @@ for label, f, join, key, props in L.NODES:
     extra = [c for c in cols if c not in node_props[label] and c != join]
     if extra: bad.append(f"{label}({f}.csv): {extra}")
 cols = next(csv.reader(open(O / "heritages.csv", encoding="utf-8-sig")))
-extra = [c for c in cols if c not in node_props["Heritage"] | {"no", "heritage_id", "kind_name", "type_id", "org_id", "era_id"}]
+extra = [c for c in cols if c not in node_props["Heritage"] | {"no", "heritage_id", "kind_name", "org_id", "era_id"}]
 if extra: bad.append(f"Heritage(heritages.csv): {extra}")
 report("노드 CSV 열이 TTL 속성 또는 잇는 열뿐인가", bad)
 print("\n일치" if ok else "\n⚠️ 다른 곳이 있습니다")
