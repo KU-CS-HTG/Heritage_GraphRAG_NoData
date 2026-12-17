@@ -35,6 +35,7 @@ python heritage_verify.py out
 | `MENTIONS_PERSON` | **없음**. 설명문에 이름만 나오는 유산은 전용 관계 또는 `body CONTAINS`로 찾는다(C04) |
 | 새 관계 | `REPRESENTS_SITE`(22) · `EXCAVATED_FROM`(28) · `FOUND_IN`(4) · `RELIC_OF`(1) · `RESIDENCE_OF`(3) |
 | 장소 관계 | 순서 규칙, 처음 걸린 하나만: ①이름이 장소·장소+`지`·장소+`일원`·별칭이면 `REPRESENTS_SITE`(22) → ②유물 이름에 다른 유산 이름이 있거나 설명문이 석탑 안 발견이라 하면 `FOUND_IN`(소속은 만들지 않음) → ③무덤·지구·월지 출토 유물이면 `EXCAVATED_FROM`(28) → ④이름이 장소로 시작하면 `PART_OF_SITE {basis:'명칭'}`(87). 설명문 기반 소속(`basis:'위치'`)은 현재 0건 |
+| 장소 질문 규칙 | 팀 합의: 장소 안의 유산(목록·개수·종목별)은 `PART_OF_SITE`만, 장소 자체의 정보(종목·관리기관·시대)는 `REPRESENTS_SITE`만, 장소를 거쳐 건너갈 때는 출발 `[:PART_OF_SITE\|REPRESENTS_SITE]` · 도착 `PART_OF_SITE`만 (`SCHEMA_NOTES`에 반영) |
 | eraBasis | `원문`(229) · `연도 환산`(15; 옛 '연대 추정') · `본문 기재`(사람 확인 뒤에만, 현재 0건) · null |
 | 그 밖의 관계 | `COMMEMORATES` 17 · `TOMB_OF` 30 · `FOUNDED_BY` 5 · `COMPLETED_BY` 3 · `REIGN_CONTEXT` 17(kind 창건 12·건립 2·완성 1·사건 2) · `POSTHUMOUS_CONTEXT` 2 · `PARTICIPATED_IN` 14 · `RELATED_EVENT` 16 |
 

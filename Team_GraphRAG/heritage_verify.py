@@ -170,7 +170,7 @@ def main(folder: str) -> None:
         ("월성·반월성·안압지 Site 중복 없음(0 또는 1)", "MATCH (s:Site:MP) WHERE s.name IN ['월성','반월성','안압지','월지'] RETURN count(s) AS n", lambda cy: one(cy) <= 1, True),
         ("REPRESENTS_SITE 22", "MATCH (:Heritage:MP)-[r:REPRESENTS_SITE]->(:Site:MP) RETURN count(r) AS n", one, 22),
         ("basis 없는 PART_OF_SITE 0", "MATCH (:Heritage:MP)-[r:PART_OF_SITE]->(:Site:MP) WHERE r.basis IS NULL RETURN count(r) AS n", one, 0),
-        ("탑과 불상이 함께 있는 절", f"""MATCH (s:Site:MP)<-[:PART_OF_SITE|REPRESENTS_SITE]-(t:Heritage:MP {{s: '탑'}}), (s)<-[:PART_OF_SITE|REPRESENTS_SITE]-(b:Heritage:MP)
+        ("탑과 불상이 함께 있는 절", f"""MATCH (s:Site:MP)<-[:PART_OF_SITE]-(t:Heritage:MP {{s: '탑'}}), (s)<-[:PART_OF_SITE]-(b:Heritage:MP)
 WHERE b.b = '불교조각' AND coalesce(b.s, '') IN ['불상', '보살상', ''] RETURN DISTINCT s.name AS n""", names, ['감산사', '기림사', '분황사', '불국사']),
     ]
     for label, cy, fn, want in post:

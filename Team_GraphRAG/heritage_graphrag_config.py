@@ -69,9 +69,13 @@ SCHEMA_NOTES = """
 - Site.name은 '천마총', '감은사'처럼 사찰은 '…사'로 통일돼 있다('…사지' 아님). 같은 곳은 노드 하나다(월지·안압지·동궁과 월지는 '동궁과 월지'). 서원·향교·암자·왕릉·마을(경주향교, 옥산서원, 양동마을, 무열왕릉 등)과 '미추왕릉 지구', '동궁과 월지'도 Site다.
   남산·낭산 같은 넓은 지역과 지명(○○동)은 Site가 아니다(대릉원은 '경주 대릉원 일원'이 곧 그 장소라 Site다) — 이런 질문은 유산 이름·설명문 글자 검색(h.name CONTAINS '남산')으로 푼다.
 - 유산과 Site의 관계는 하나만 있다(처음 걸린 규칙 하나). REPRESENTS_SITE: 유산 이름이 곧 그 장소다(경주 감은사지 → 감은사, 경주 대릉원 일원 → 대릉원, 경주 미추왕릉 → 미추왕릉 지구; 대표 22건). PART_OF_SITE: 장소 안에 있는 유산(감은사지 동·서 삼층석탑 → 감은사, 기림사삼층석탑 → 기림사; 관계 속성 basis).
-  '○○ 관련 유산'은 [:PART_OF_SITE|REPRESENTS_SITE]를 함께 따라가 count(DISTINCT h)로 센다. 소유·관리를 묻는 질문은 Site가 아니라 (:Organization)과 OWNED_BY·MANAGED_BY로 찾는다.
+  질문에 따라 쓰는 관계가 다르다(대표 유산과 딸린 유산을 섞지 않는다):
+  · 장소 안에 있는 유산(목록·개수·종목별: '감은사에 속한 유산') → PART_OF_SITE만. 대표 유산(경주 감은사지)은 결과에 넣지 않는다.
+  · 장소 자체의 정보(종목·관리기관·시대: '감은사의 종목') → REPRESENTS_SITE만. 그 유산의 HAS_DESIGNATION·MANAGED_BY·FROM_ERA를 본다. Site 노드에는 name뿐이다.
+  · 장소를 거쳐 건너가기('감은사지 → 감은사 ← 석탑') → 출발 쪽은 [:PART_OF_SITE|REPRESENTS_SITE], 도착 쪽은 PART_OF_SITE만(출발한 대표 유산이 결과에 되돌아오지 않게).
+  소유·관리를 묻는 질문은 Site가 아니라 (:Organization)과 OWNED_BY·MANAGED_BY로 찾는다.
   EXCAVATED_FROM: 유물이 무덤·지구·월지에서 출토됐다(관계 속성 findspotRaw, part, evidence). 황남대총 유물은 '황남대총'과 '미추왕릉 지구' 두 곳에서 출토된 것으로 잡힌다.
-  'Site에 속한 유산 전체'는 REPRESENTS_SITE|PART_OF_SITE|EXCAVATED_FROM을 모두 본다.
+  유물의 출토지를 묻는 질문은 EXCAVATED_FROM을 쓴다(PART_OF_SITE와 겹치지 않는다).
 - FOUND_IN(Heritage → Heritage): 유물이 그 석탑 안에서 발견됐다(감은사지 서 삼층석탑 사리장엄구 → 경주 감은사지 동·서 삼층석탑). '석탑에서 발견된 유물'은 이 관계(relic)-[:FOUND_IN]->(tower)로 찾는다.
   석탑은 h.s='탑'(또는 h.g='유적건조물'이고 이름에 '석탑')이다. 유물 이름에 다른 유산 이름이 들어 있으면(경주 원성왕릉 석상 및 석주일괄 → 경주 원성왕릉) 그 유산으로 FOUND_IN이 걸려 있고, 이런 유물에는 Site 관계(PART_OF_SITE 등)가 따로 없다.
 """
