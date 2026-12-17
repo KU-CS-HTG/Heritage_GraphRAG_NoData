@@ -138,7 +138,7 @@ def graph_expand(heritage_ids: list[str]) -> pd.DataFrame:
 SCHEMA_NOTES = """
 - 그래프의 유산(Heritage) 358건은 모두 경상북도 경주시의 유산이다. '경주 유산'이라고 물어도 이름에 '경주'가 있는지로 거르지 않는다.
 - '종목'은 지정 종목(Designation: 국보, 보물, 사적 …)을 뜻한다. 유형 분류(Heritage 속성 g · b · m · s)와 다르다. '종목별'로 세라고 하면 Designation.name으로 묶는다.
-- Heritage.name은 공식 명칭이다(예: '경주 첨성대', '경주 불국사 다보탑'). Heritage.contentId는 긴 설명문 원문이라 결과로 돌려주지 않고 WHERE에서만 쓴다.
+- Heritage.name은 공식 명칭이다(예: '경주 첨성대', '경주 불국사 다보탑'). Heritage.chunkId는 이 유산 설명문을 나눈 청크의 id 목록이다(예: ['…-C01', '…-C02']). 묻지 않으면 결과로 돌려주지 않는다.
 - 한 유산에 관리기관 · 장소 · 인물이 여러 개 붙을 수 있다. 유산 목록은 collect(DISTINCT ...)로 묶으면 유산 하나가 한 행이 된다.
 - Person(인물) · Site(장소: 사찰·절터·무덤·출토지·박물관) · Event(사건: 전쟁·난·침입)는 설명문에서 LLM이 뽑아 붙인 노드다.
   설명문에서 붙인 관계에는 evidence(설명문 근거 구절)가 있다. 답의 근거를 보이려면 r.evidence를 함께 돌려준다.
@@ -156,7 +156,7 @@ SCHEMA_NOTES = """
   왕은 reignStart · reignEnd(재위 연도, LLM 일반 지식)가 있다.
 - Site는 앞의 '경주'를 뺀 이름이다(예: '불국사', '분황사', '황남대총', '미추왕릉 지구', '국립경주박물관'). Site에서 왕으로 가는 DURING_REIGN_OF도 있다(예: 분황사 → 선덕여왕).
 - PARTICIPATED_IN은 Person → Event다(예: 최진립 → 임진왜란, r.role '의병'). 사건에 참여한 인물과 이어진 유산은 (h:Heritage)-[]->(p:Person)-[:PARTICIPATED_IN]->(e:Event)로 찾는다.
-- 설명문에서 뽑지 못한 관계가 있을 수 있다. 인물 · 사건 이름으로 찾은 결과가 없으면 h.contentId CONTAINS '이름'으로 찾는다.
+- 그래프에는 설명문 원문이 없다. Heritage.chunkId는 청크 id만 담으므로 인물 · 사건 이름을 CONTAINS로 찾는 데 쓰지 않는다.
 - 사찰 · 마을 · 유적은 Site 노드다. 유산과 장소의 관계는 두 가지다:
   LOCATED_IN = 장소 '안에 있는 일부'(석탑 · 불상 · 건물 · 고택), REPRESENTS = 장소 '전체'를 지정한 유산(절터 '경주 ○○사지', '경주 양동마을', '경주 남산 일원').
   예: 경주 감은사지 -REPRESENTS→ 감은사 ←LOCATED_IN- 경주 감은사지 동·서 삼층석탑.
