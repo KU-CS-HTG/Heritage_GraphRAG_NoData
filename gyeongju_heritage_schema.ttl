@@ -1,10 +1,10 @@
 # =====================================================================
 # 경주 문화유산 GraphRAG 미니프로젝트 - 수정안 그래프 스키마 온톨로지
-# - 범위: 스키마(TBox)만. 클래스 8개(+MP), 관계 19종, 노드 속성, 관계 속성
-# - 관계 정리: ORIGINALLY_AT · MOVED_TO · DAMAGED_DURING · SUB_TYPE_OF · MENTIONS_PERSON을 빼고 RELIC_OF · RESIDENCE_OF를 더했다
+# - 범위: 스키마(TBox)만. 클래스 7개(+MP), 관계 17종, 노드 속성, 관계 속성
+# - 유형: 노드가 아니라 Heritage 속성 g · b · m · s(유형 4단)로 둔다
 # - 이름: Neo4j 라벨·관계·속성 이름을 IRI에 그대로 사용
 # - 관계 속성: RDF-star로 쓰는 속성. 데이터에서는 아래처럼 쓴다
-#     << gh:h_x gh:REIGN_CONTEXT gh:p_y >> gh:kind "창건" ; gh:year 643 ; gh:evidence "..." .
+#     << gh:h_x gh:DURING_REIGN_OF gh:p_y >> gh:kind "창건" ; gh:year 643 ; gh:evidence "..." .
 # =====================================================================
 
 @prefix gh:   <https://example.org/gyeongju-heritage#> .
@@ -16,7 +16,7 @@
 <https://example.org/gyeongju-heritage>
     a owl:Ontology ;
     rdfs:label "경주 문화유산 수정안 그래프 스키마"@ko ;
-    rdfs:comment "기존 그래프(관계 21종)에 수정안을 반영한 스키마. 라벨 8개, 관계 19종(새 관계 POSTHUMOUS_CONTEXT · RELIC_OF · RESIDENCE_OF 포함)."@ko .
+    rdfs:comment "기존 그래프에 수정안을 반영한 스키마. 라벨 7개(+MP), 관계 17종. 유형은 노드가 아니라 Heritage 속성 g · b · m · s."@ko .
 
 # =====================================================================
 # 1. 클래스
@@ -38,12 +38,6 @@ gh:Designation
     rdfs:subClassOf gh:MP ;
     rdfs:label "지정 종목"@ko ;
     rdfs:comment "국보, 보물, 사적 등 지정 종목."@ko .
-
-gh:HeritageType
-    a owl:Class ;
-    rdfs:subClassOf gh:MP ;
-    rdfs:label "유형"@ko ;
-    rdfs:comment "유형 분류 4단계(1단 gcodeName, 2단 bcodeName, 3단 mcodeName, 4단 scodeName). '유물'은 1단이다. 상위 유형 노드와 SUB_TYPE_OF는 두지 않는다 — 유산이 실제로 붙은 유형만 노드로 두고, 상위 분류는 path 문자열(예: '유물>불교조각>석조>불상')로 거른다."@ko .
 
 gh:Era
     a owl:Class ;
@@ -95,34 +89,14 @@ gh:id
     rdfs:label "유산 id"@ko ;
     rdfs:comment "꾸러미의 id를 그대로 넣는다(종목코드-시도코드-관리번호, 예: 11-37-0000200000000). 벡터 검색 청크의 heritage_id와 같은 값으로, 문단에서 그래프로 건너가는 키이다."@ko .
 
-gh:displayName
-    a owl:DatatypeProperty ;
-    rdfs:domain gh:Heritage ;
-    rdfs:range xsd:string ;
-    rdfs:label "표시 이름"@ko .
-
 gh:aliases
     a owl:DatatypeProperty ;
-    rdfs:domain gh:Heritage ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( gh:Heritage gh:Person gh:Site gh:Event ) ] ;
     rdfs:range xsd:string ;
     rdfs:label "다른 이름"@ko ;
-    rdfs:comment "값이 여러 개일 수 있다."@ko .
+    rdfs:comment "값이 여러 개일 수 있다. Heritage는 원문 한자 명칭(ccbaMnm2, 예: 慶州 佛國寺 多寶塔), Person · Site · Event는 이름 통일 전에 설명문에 나온 다른 표기(예: 문무대왕 → 문무왕)."@ko .
 
-gh:eraRaw
-    a owl:DatatypeProperty ;
-    rdfs:domain gh:Heritage ;
-    rdfs:range xsd:string ;
-    rdfs:label "시대 원문"@ko ;
-    rdfs:comment "원본 시대 칸(ccceName)의 표기."@ko .
-
-gh:eraBasis
-    a owl:DatatypeProperty ;
-    rdfs:domain gh:Heritage ;
-    rdfs:range xsd:string ;
-    rdfs:label "시대 근거"@ko ;
-    rdfs:comment "시대를 원문에서 얻었는지 연대로 추정했는지 표시한다. 값: '원문' 또는 '연대 추정'."@ko .
-
-gh:madeYear
+gh:createdIn
     a owl:DatatypeProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range xsd:integer ;
@@ -143,18 +117,48 @@ gh:lon
     rdfs:label "경도"@ko ;
     rdfs:comment "원본 longitude 칸."@ko .
 
-gh:body
+gh:contentId
     a owl:DatatypeProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range xsd:string ;
     rdfs:label "본문"@ko .
 
-# ---- HeritageType ----
-gh:path
+# ---- 유형 4단 (원문 칸 그대로, 빈칸은 값 없음) ----
+gh:g
     a owl:DatatypeProperty ;
-    rdfs:domain gh:HeritageType ;
+    rdfs:domain gh:Heritage ;
     rdfs:range xsd:string ;
-    rdfs:label "분류 경로"@ko .
+    rdfs:label "유형 1단"@ko ;
+    rdfs:comment "원문 gcodeName. 예: 유물 · 유적건조물 · 기록유산."@ko .
+
+gh:b
+    a owl:DatatypeProperty ;
+    rdfs:domain gh:Heritage ;
+    rdfs:range xsd:string ;
+    rdfs:label "유형 2단"@ko ;
+    rdfs:comment "원문 bcodeName. 예: 불교조각 · 무덤."@ko .
+
+gh:m
+    a owl:DatatypeProperty ;
+    rdfs:domain gh:Heritage ;
+    rdfs:range xsd:string ;
+    rdfs:label "유형 3단"@ko ;
+    rdfs:comment "원문 mcodeName. 예: 불교 · 왕실무덤 · 석조."@ko .
+
+gh:s
+    a owl:DatatypeProperty ;
+    rdfs:domain gh:Heritage ;
+    rdfs:range xsd:string ;
+    rdfs:label "유형 4단"@ko ;
+    rdfs:comment "원문 scodeName. 예: 불상 · 탑 · 고분군."@ko .
+
+# ---- Era ----
+gh:order
+    a owl:DatatypeProperty ;
+    rdfs:domain gh:Era ;
+    rdfs:range xsd:integer ;
+    rdfs:label "시대 순서"@ko ;
+    rdfs:comment "삼국 1, 신라 2, 통일신라 3, 고려 4, 조선 5, 근대 6. 시대 순으로 정렬하거나 앞뒤 시대를 가릴 때 쓴다."@ko .
 
 # ---- Person ----
 gh:reignStart
@@ -162,38 +166,32 @@ gh:reignStart
     rdfs:domain gh:Person ;
     rdfs:range xsd:integer ;
     rdfs:label "재위 시작 연도"@ko ;
-    rdfs:comment "왕에 한해 넣는다(예: 선덕여왕 632)."@ko .
+    rdfs:comment "왕에 한해 넣는다(예: 선덕여왕 632). LLM 일반 지식에서 얻은 값(설명문 아님)."@ko .
 
 gh:reignEnd
     a owl:DatatypeProperty ;
     rdfs:domain gh:Person ;
     rdfs:range xsd:integer ;
     rdfs:label "재위 끝 연도"@ko ;
-    rdfs:comment "왕에 한해 넣는다(예: 선덕여왕 647)."@ko .
+    rdfs:comment "왕에 한해 넣는다(예: 선덕여왕 647). LLM 일반 지식에서 얻은 값(설명문 아님)."@ko .
 
 # =====================================================================
 # 3. 관계 (방향은 Neo4j에 저장하는 방향)
 # =====================================================================
 
-# ---- 지정 · 유형 · 시대 ----
-gh:HAS_DESIGNATION
+# ---- 지정 · 시대 ----
+gh:DESIGNATED_AS
     a owl:ObjectProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Designation ;
     rdfs:label "지정 종목이다"@ko .
 
-gh:OF_TYPE
-    a owl:ObjectProperty ;
-    rdfs:domain gh:Heritage ;
-    rdfs:range gh:HeritageType ;
-    rdfs:label "유형이다"@ko .
-
-gh:FROM_ERA
+gh:ORIGINATED_IN
     a owl:ObjectProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Era ;
     rdfs:label "시대에 속한다"@ko ;
-    rdfs:comment "원문에 시대가 없고 연대만 있는 유산도 잇고, 이때 Heritage.eraBasis를 '연대 추정'으로 둔다(예: 안압지 출토 금동판 불상 일괄, '7세기 말')."@ko .
+    rdfs:comment "원문에 시대가 없고 연대만 있는 유산도 잇고, 이때 이 관계의 isEraInferred를 true로 둔다(예: 안압지 출토 금동판 불상 일괄, '7세기 말'). 관계 속성: source, isEraInferred."@ko .
 
 # ---- 기관 ----
 gh:MANAGED_BY
@@ -209,19 +207,19 @@ gh:OWNED_BY
     rdfs:label "소유기관"@ko .
 
 # ---- 장소 ----
-gh:REPRESENTS_SITE
+gh:REPRESENTS
     a owl:ObjectProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Site ;
     rdfs:label "장소를 대표한다"@ko ;
-    rdfs:comment "이 유산이 그 장소 전체를 가리킨다(일부가 아님). 이 선으로 장소 안에 있는 유산들(PART_OF_SITE)과 장소 전체의 지정 정보가 이어진다. 예: 경주 양동마을 → 양동마을, 경주 남산 일원 → 남산."@ko .
+    rdfs:comment "이 유산이 그 장소 전체를 가리킨다(일부가 아님). 이 선으로 장소 안에 있는 유산들(LOCATED_IN)과 장소 전체의 지정 정보가 이어진다. 예: 경주 양동마을 → 양동마을, 경주 남산 일원 → 남산, 절터 경주 감은사지 → 감은사."@ko .
 
-gh:PART_OF_SITE
+gh:LOCATED_IN
     a owl:ObjectProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Site ;
     rdfs:label "장소에 속한다"@ko ;
-    rdfs:comment "예: 기림사 유산, 분황사 당간지주 → 각 사찰."@ko .
+    rdfs:comment "이 유산이 그 장소 안에 있는 일부다(장소 전체를 지정한 유산은 REPRESENTS). 예: 경주 감은사지 동·서 삼층석탑 → 감은사, 분황사 당간지주 → 분황사, 무첨당 → 양동마을."@ko .
 
 gh:EXCAVATED_FROM
     a owl:ObjectProperty ;
@@ -245,7 +243,7 @@ gh:COMMEMORATES
     rdfs:label "기린다"@ko ;
     rdfs:comment "예: 용산서원 → 최진립(향사), 단계서당 → 권복흥(사당). 관계 속성: evidence."@ko .
 
-gh:RELIC_OF
+gh:BELONGED_TO
     a owl:ObjectProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Person ;
@@ -280,19 +278,12 @@ gh:COMPLETED_BY
     rdfs:label "완성했다"@ko ;
     rdfs:comment "예: 감은사지 → 신문왕(682년 완성). 관계 속성: evidence."@ko .
 
-gh:REIGN_CONTEXT
+gh:DURING_REIGN_OF
     a owl:ObjectProperty ;
     rdfs:domain [ a owl:Class ; owl:unionOf ( gh:Heritage gh:Site ) ] ;
     rdfs:range gh:Person ;
     rdfs:label "재위기의 것이다"@ko ;
     rdfs:comment "유산 또는 장소가 그 왕의 재위기에 건립·창건·완성되었거나 사건이 있었음을 잇는다. 출발에 Site를 허용한다(예: 기림사(643), 분황사(634) → 선덕여왕). 창건한 사람이 아니라 창건 시기의 왕이므로 FOUNDED_BY와 구분한다. 관계 속성: kind, year, evidence."@ko .
-
-gh:POSTHUMOUS_CONTEXT
-    a owl:ObjectProperty ;
-    rdfs:domain gh:Heritage ;
-    rdfs:range gh:Person ;
-    rdfs:label "사후에 연결된다"@ko ;
-    rdfs:comment "재위기도 묘주도 아닌 사후의 연결(예: 경주 사천왕사지, 경주 낭산 일원 → 선덕여왕). 관계 속성: kind, evidence."@ko .
 
 # ---- 사건 ----
 gh:PARTICIPATED_IN
@@ -302,7 +293,7 @@ gh:PARTICIPATED_IN
     rdfs:label "참여했다"@ko ;
     rdfs:comment "예: 김호, 최진립, 최계종, 권복흥 → 임진왜란(의병). 관계 속성: role, area, evidence, source_id."@ko .
 
-gh:RELATED_EVENT
+gh:RELATED_TO
     a owl:ObjectProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Event ;
@@ -312,12 +303,23 @@ gh:RELATED_EVENT
 # =====================================================================
 # 4. 관계 속성 (RDF-star: << 시작 관계 끝 >> 에 붙인다)
 # =====================================================================
+gh:source
+    a rdf:Property ;
+    rdfs:range xsd:string ;
+    rdfs:label "시대 원문"@ko ;
+    rdfs:comment "해당 문화유산의 원본 시대 칸(ccceName)의 표기를 그대로 저장한다. 원문 값이 없으면 생략한다. 정규화된 시대 명칭으로 대체하지 않는다. 쓰는 관계: ORIGINATED_IN."@ko .
+
+gh:isEraInferred
+    a rdf:Property ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "추정 여부"@ko ;
+    rdfs:comment "문화유산의 시대 정보가 원문에 직접 명시되지 않아 연대 등을 기반으로 추정되었는지를 나타낸다. true는 추정, false는 원문 명시를 의미한다. 판단 근거를 확인할 수 없는 경우 값은 생략한다. 쓰는 관계: ORIGINATED_IN."@ko .
 
 gh:evidence
     a rdf:Property ;
     rdfs:range xsd:string ;
     rdfs:label "근거"@ko ;
-    rdfs:comment "근거 구절. 쓰는 관계: EXCAVATED_FROM, FOUND_IN, COMMEMORATES, RELIC_OF, RESIDENCE_OF, FOUNDED_BY, COMPLETED_BY, REIGN_CONTEXT, POSTHUMOUS_CONTEXT, PARTICIPATED_IN, RELATED_EVENT."@ko .
+    rdfs:comment "근거 구절. 쓰는 관계: 설명문에서 붙인 관계 13종 — REPRESENTS, LOCATED_IN, EXCAVATED_FROM, FOUND_IN, COMMEMORATES, BELONGED_TO, RESIDENCE_OF, TOMB_OF, FOUNDED_BY, COMPLETED_BY, DURING_REIGN_OF, PARTICIPATED_IN, RELATED_TO."@ko .
 
 gh:findspotRaw
     a rdf:Property ;
@@ -329,7 +331,7 @@ gh:part
     a rdf:Property ;
     rdfs:range xsd:string ;
     rdfs:label "부분"@ko ;
-    rdfs:comment "유산 중 해당 부분(예: 토우장식 장경호 '2점 중 1점'). 쓰는 관계: EXCAVATED_FROM."@ko .
+    rdfs:comment "유산 중 해당 부분(예: 토우장식 장경호 '2점 중 1점', 경주 서악동 고분군 → 법흥왕 '첫 번째 무덤'). 쓰는 관계: EXCAVATED_FROM, TOMB_OF."@ko .
 
 gh:role
     a rdf:Property ;
@@ -341,13 +343,13 @@ gh:kind
     a rdf:Property ;
     rdfs:range xsd:string ;
     rdfs:label "연결 유형"@ko ;
-    rdfs:comment "REIGN_CONTEXT에서 값은 '건립', '창건', '완성', '사건', '창건(설)' 중 하나. '완성'은 재위기에 완공된 것(예: 경주 황룡사지 9층 목탑, 645), '창건(설)'은 설명문이 '…로 보기도 한다'처럼 설로만 전하는 창건(예: 경주 흥륜사지 — 영묘사터 설). 쓰는 관계: REIGN_CONTEXT, POSTHUMOUS_CONTEXT."@ko .
+    rdfs:comment "DURING_REIGN_OF에서 값은 '건립', '창건', '완성', '사건', '창건(설)' 중 하나. '완성'은 재위기에 완공된 것(예: 경주 황룡사지 9층 목탑, 645), '창건(설)'은 설명문이 '…로 보기도 한다'처럼 설로만 전하는 창건(예: 경주 흥륜사지 — 영묘사터 설). 쓰는 관계: DURING_REIGN_OF."@ko .
 
 gh:year
     a rdf:Property ;
     rdfs:range xsd:integer ;
     rdfs:label "연도"@ko ;
-    rdfs:comment "쓰는 관계: REIGN_CONTEXT."@ko .
+    rdfs:comment "쓰는 관계: DURING_REIGN_OF."@ko .
 
 gh:area
     a rdf:Property ;
@@ -359,4 +361,4 @@ gh:source_id
     a rdf:Property ;
     rdfs:range xsd:string ;
     rdfs:label "출처 id"@ko ;
-    rdfs:comment "근거 구절이 실린 유산의 id. PARTICIPATED_IN은 근거가 나온 유산, PART_OF_SITE는 근거가 이 유산이 아니라 넓은 지역 유산의 설명문에 있을 때 그 유산(예: 경주 첨성대 → 동부사적지대, 근거는 경주 동부 사적지대 설명문). 쓰는 관계: PARTICIPATED_IN, PART_OF_SITE."@ko .
+    rdfs:comment "근거 구절이 실린 유산의 id. PARTICIPATED_IN은 근거가 나온 유산, LOCATED_IN은 근거가 이 유산이 아니라 넓은 지역 유산의 설명문에 있을 때 그 유산(예: 경주 첨성대 → 동부사적지대, 근거는 경주 동부 사적지대 설명문). 쓰는 관계: PARTICIPATED_IN, LOCATED_IN."@ko .

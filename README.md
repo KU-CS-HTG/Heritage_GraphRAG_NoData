@@ -12,9 +12,9 @@
 
 | 파일 | 하는 일 |
 |---|---|
-| `gyeongju_heritage_schema.ttl` | 온톨로지. 노드 8종 · 관계 19종 |
-| `load_structured.py` | 원본의 **표 칸**(종목·유형·시대·관리·소유)으로 유산 노드와 관계 5종을 적재 |
-| `extract_text.py` | 원본의 **설명문**에서 인물·장소·사건 관계 14종을 뽑아 검증·이름 통일·수동 보정 후 적재 |
+| `gyeongju_heritage_schema.ttl` | 온톨로지. 노드 7종 · 관계 17종 |
+| `load_structured.py` | 원본의 **표 칸**(종목·유형·시대·관리·소유)으로 유산 노드(유형 g·b·m·s 속성 포함)와 관계 4종을 적재 |
+| `extract_text.py` | 원본의 **설명문**에서 인물·장소·사건 관계 13종을 뽑아 검증·이름 통일·수동 보정 후 적재 |
 | `ask.py` | 질문 → Text2Cypher + 벡터 검색(k=4) + 그래프 확장 → 답 생성. 스타터 노트북 5~6절과 같은 흐름 |
 | `docker-compose.yaml` | 이 프로젝트 전용 Neo4j (수업용 DB와 따로) |
 | `역량질문.json` | 우리 팀 역량 질문 5개 |
@@ -127,31 +127,45 @@ python ask.py --file 역량질문.json --tag cq        # 역량 질문 5개 → 
 | 노드 | 개수 | 출처 |
 |---|---|---|
 | Heritage (유산) | 358 | 표 칸 |
-| Person (인물) | 122 | 설명문 |
-| Site (장소) | 108 | 설명문 |
-| HeritageType (유형) | 91 | 표 칸 — 가장 깊은 단계만 노드, 상위 분류는 `path`로 거름 |
+| Person (인물) | 119 | 설명문 |
+| Site (장소) | 103 | 설명문 |
 | Organization (기관) | 88 | 표 칸 |
 | Event (사건) | 18 | 설명문 |
 | Designation (종목) | 12 | 표 칸 |
 | Era (시대) | 6 | 표 칸 — 삼국 · 신라 · 통일신라 · 고려 · 조선 · 근대 |
 
-### 관계 19종
+### 유산의 유형 — 노드가 아니라 속성
 
-**표 칸에서 (`load_structured.py`)** — HAS_DESIGNATION · OF_TYPE · FROM_ERA · MANAGED_BY · OWNED_BY
+원문 유형 4칸을 Heritage 속성으로 그대로 넣었습니다(빈칸은 값 없음).
+
+| 속성 | 원문 칸 | 예 |
+|---|---|---|
+| `g` | 1단 gcodeName | 유물 · 유적건조물 · 기록유산 |
+| `b` | 2단 bcodeName | 불교조각 · 무덤 |
+| `m` | 3단 mcodeName | 불교 · 왕실무덤 · 석조 |
+| `s` | 4단 scodeName | 불상 · 탑 · 고분군 |
+
+같은 이름이 여러 단계에 나오므로(예: '무덤'은 b와 m 모두) 단계를 정해서 거릅니다. 예: 유물 `h.g = '유물'`, 탑 `h.s = '탑'`.
+
+### 관계 17종
+
+**표 칸에서 (`load_structured.py`)** — DESIGNATED_AS · ORIGINATED_IN · MANAGED_BY · OWNED_BY
+
+`ORIGINATED_IN`에는 원문 시대 표기 `source`와, 연대로 시대를 추정했는지 `isEraInferred`(true/false)가 붙습니다.
 
 **설명문에서 (`extract_text.py`)**
 
 | 묶음 | 관계 | 뜻 |
 |---|---|---|
-| 장소 | REPRESENTS_SITE | 유산이 그 장소 전체를 가리킴 (경주 양동마을 → 양동마을) |
-| | PART_OF_SITE | 유산이 그 장소 안에 있음 (무첨당 → 양동마을) |
+| 장소 | REPRESENTS | 유산이 그 장소 전체를 가리킴 (경주 양동마을 → 양동마을, 절터 경주 감은사지 → 감은사) |
+| | LOCATED_IN | 유산이 그 장소 안에 있는 일부 (무첨당 → 양동마을, 감은사지 삼층석탑 → 감은사) |
 | | EXCAVATED_FROM | 유물이 그 장소에서 출토됨 |
 | | FOUND_IN | 유물이 다른 유산(석탑 · 불상) 안에서 발견됨 |
-| 인물 | TOMB_OF · COMMEMORATES · RELIC_OF · RESIDENCE_OF | 무덤 · 기리는 곳 · 유품 · 살았던 집 |
+| 인물 | TOMB_OF · COMMEMORATES · BELONGED_TO · RESIDENCE_OF | 무덤 · 기리는 곳 · 유품 · 살았던 집 |
 | | FOUNDED_BY · COMPLETED_BY | 세움 · 완성함 |
-| | REIGN_CONTEXT · POSTHUMOUS_CONTEXT | 왕의 재위기에 세워짐(`kind`: 건립 · 창건 · 완성 · 사건 · 창건(설)) · 사후에 연결됨 |
+| | DURING_REIGN_OF | 왕의 재위기에 세워짐(`kind`: 건립 · 창건 · 완성 · 사건 · 창건(설)) |
 | 사건 | PARTICIPATED_IN | 인물이 사건에 참여 (인물 → 사건, `role` 속성) |
-| | RELATED_EVENT | 유산이 사건과 관련됨 |
+| | RELATED_TO | 유산이 사건과 관련됨 |
 
 관계마다 `evidence`(근거가 된 설명문 구절)가 붙어 있고, 그 구절이 다른 유산의 설명문에서 왔으면 `source_id`에 그 유산 id가 있습니다.
 

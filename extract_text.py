@@ -1,6 +1,6 @@
 """
 설명문(content) → 인물·장소·사건 트리플 추출 → 출처 검증 → 이름 통일 → 그래프에 붙이기
-(gyeongju_heritage_schema.ttl의 관계 14종)
+(gyeongju_heritage_schema.ttl의 관계 13종)
 
   python extract_text.py --test         # 시험: 여러 유형이 섞인 14건만 추출(그래프는 안 건드림)
   python extract_text.py --limit 10     # 시험: 앞 10건만 추출해 결과/extracted_raw.json 저장 (그래프는 안 건드림)
@@ -43,14 +43,17 @@ heritage = json.loads((BASE / "_data" / "heritage_raw.json").read_text(encoding=
 HERITAGE = {h["id"]: h for h in heritage}
 
 # ---------------------------------------------------------------------
-# 1. 추출 틀 — TTL에서 설명문으로 붙이는 관계 14종
-#    (ORIGINALLY_AT · MOVED_TO · DAMAGED_DURING · MENTIONS_PERSON은 TTL에서 뺐다 — 저장된 추출 결과에 남아 있어도 붙일 때 버린다)
+# 1. 추출 틀 — TTL에서 설명문으로 붙이는 관계 13종
+#    저장된 추출 결과(extracted_raw.json)는 예전 관계 이름으로 되어 있어 붙일 때 OLD_NAMES로 바꾼다.
+#    TTL에 없는 관계(예전 MENTIONS_PERSON · POSTHUMOUS_CONTEXT 등)는 붙일 때 버린다.
 # ---------------------------------------------------------------------
-REL_HERITAGE_SITE = ("PART_OF_SITE", "REPRESENTS_SITE", "EXCAVATED_FROM")
-REL_HERITAGE_PERSON = ("TOMB_OF", "COMMEMORATES", "FOUNDED_BY", "COMPLETED_BY", "REIGN_CONTEXT",
-                       "POSTHUMOUS_CONTEXT", "RELIC_OF", "RESIDENCE_OF")
-REL_HERITAGE_EVENT = ("RELATED_EVENT",)
+REL_HERITAGE_SITE = ("LOCATED_IN", "REPRESENTS", "EXCAVATED_FROM")
+REL_HERITAGE_PERSON = ("TOMB_OF", "COMMEMORATES", "FOUNDED_BY", "COMPLETED_BY", "DURING_REIGN_OF",
+                       "BELONGED_TO", "RESIDENCE_OF")
+REL_HERITAGE_EVENT = ("RELATED_TO",)
 RELATIONS = REL_HERITAGE_SITE + REL_HERITAGE_PERSON + REL_HERITAGE_EVENT + ("FOUND_IN", "PARTICIPATED_IN")
+OLD_NAMES = {"PART_OF_SITE": "LOCATED_IN", "REPRESENTS_SITE": "REPRESENTS", "RELIC_OF": "BELONGED_TO",   # 예전 이름 → TTL 이름
+             "REIGN_CONTEXT": "DURING_REIGN_OF", "RELATED_EVENT": "RELATED_TO"}
 
 # 관계 → (허용하는 주어 종류, 목적어 종류)
 DOMAIN_RANGE = {**{r: ("이 유산", "Site") for r in REL_HERITAGE_SITE},
@@ -59,19 +62,19 @@ DOMAIN_RANGE = {**{r: ("이 유산", "Site") for r in REL_HERITAGE_SITE},
                 "FOUND_IN": ("이 유산", "Heritage"),
                 "PARTICIPATED_IN": ("인물", "Event")}
 ALLOWED_SUBJECT = {r: {d} for r, (d, _) in DOMAIN_RANGE.items()}
-ALLOWED_SUBJECT["REIGN_CONTEXT"] = {"이 유산", "장소"}       # TTL: Heritage 또는 Site에서 출발
+ALLOWED_SUBJECT["DURING_REIGN_OF"] = {"이 유산", "장소"}       # TTL: Heritage 또는 Site에서 출발
 
 
 class Triple(BaseModel):
-    subject_kind: Literal["이 유산", "인물", "장소"] = Field(description="주어. 대부분 '이 유산'. PARTICIPATED_IN은 '인물', 장소의 REIGN_CONTEXT는 '장소'")
+    subject_kind: Literal["이 유산", "인물", "장소"] = Field(description="주어. 대부분 '이 유산'. PARTICIPATED_IN은 '인물', 장소의 DURING_REIGN_OF는 '장소'")
     subject: Optional[str] = Field(None, description="주어가 '이 유산'이 아니면 그 인물·장소 이름. '이 유산'이면 null")
     relation: Literal[RELATIONS] = Field(description="관계 이름")
     object: str = Field(description="대상 이름(통일 규칙에 맞춰)")
     object_kind: Literal["Person", "Site", "Event", "Heritage"] = Field(description="대상 종류")
     evidence: str = Field(description="근거 구절 — 설명문의 글자를 바꾸지 않고 그대로 옮긴다(한두 문장 이내)")
     role: Optional[str] = Field(None, description="PARTICIPATED_IN: 근거로 확인한 역할(예: 의병, 의병장, 평정)")
-    kind: Optional[Literal["건립", "창건", "완성", "사건", "유언", "전설", "기타"]] = Field(None, description="REIGN_CONTEXT·POSTHUMOUS_CONTEXT의 연결 유형")
-    year: Optional[int] = Field(None, description="REIGN_CONTEXT: 설명문에 적힌 연도(서기). 없으면 null")
+    kind: Optional[Literal["건립", "창건", "완성", "사건", "기타"]] = Field(None, description="DURING_REIGN_OF의 연결 유형")
+    year: Optional[int] = Field(None, description="DURING_REIGN_OF: 설명문에 적힌 연도(서기). 없으면 null")
     area: Optional[str] = Field(None, description="PARTICIPATED_IN: 설명문에 적힌 활동지")
     findspot_raw: Optional[str] = Field(None, description="EXCAVATED_FROM: 설명문의 출토지 표기 그대로")
     part: Optional[str] = Field(None, description="EXCAVATED_FROM: 유산 중 일부만 해당하면 그 부분(예: '2점 중 1점')")
@@ -84,8 +87,8 @@ class Extracted(BaseModel):
 EXTRACT_SYSTEM = """경주 문화유산 하나의 설명문을 읽고, 이 유산과 인물·장소·사건 사이의 관계를 뽑습니다.
 
 [관계 — 이 유산 → 장소(Site: 사찰·절터·유적·무덤·출토지·박물관)]
-- PART_OF_SITE: 이 유산이 그 사찰·유적 안에 있거나 그 일부다 (예: 불국사 다보탑 → 불국사)
-- REPRESENTS_SITE: 이 유산 자체가 그 장소 전체를 대표해 지정된 것이다 (예: 경주 미추왕릉 → 미추왕릉 지구)
+- LOCATED_IN: 이 유산이 그 사찰·유적 안에 있거나 그 일부다 (예: 불국사 다보탑 → 불국사, 감은사지 삼층석탑 → 감은사)
+- REPRESENTS: 이 유산 자체가 그 장소 전체를 대표해 지정된 것이다 (예: 경주 양동마을 → 양동마을, 경주 남산 일원 → 남산, 절터 경주 감은사지 → 감은사)
 - EXCAVATED_FROM: 이 유물이 그곳에서 출토·발굴되었다. findspot_raw에 설명문 표기, 일부만이면 part
 [관계 — 이 유산 → 다른 유산(Heritage)]
 - FOUND_IN: 이 유산(유물) 자신이 다른 유산(주로 석탑) 안에서 발견되었다 (예: 사리장엄구 → 불국사 삼층석탑, 근거 '서탑 3층 탑신').
@@ -96,19 +99,18 @@ EXTRACT_SYSTEM = """경주 문화유산 하나의 설명문을 읽고, 이 유�
 - FOUNDED_BY: 그 인물이 실제로 처음 건립·창건을 시작했다
 - COMPLETED_BY: 그 인물이 처음 건립을 완성했다
   (다시 지은·고친 사람(중건·중수·보수), 책·문서·글의 저자·편찬자는 뽑지 않는다)
-- REIGN_CONTEXT: 이 유산 자체가 그 왕의 재위기에 건립·창건되었거나 사건이 있었다. 창건한 사람이 아니라 '그때의 왕'이다. kind(건립·창건·완성·사건), year.
-  그 왕이 이미 FOUNDED_BY·COMPLETED_BY라면 REIGN_CONTEXT를 따로 쓰지 않는다.
-  이 유산이 아니라 이 유산이 있는 절(예: 불국사)의 창건 이야기라면 아래 '장소 → 왕' REIGN_CONTEXT로 뽑는다
-- POSTHUMOUS_CONTEXT: 재위기도 무덤도 아닌, 그 인물 사후의 연결(유언에 따라 세움·전설 등). kind
-- RELIC_OF: 이 유산이 그 인물의 유품이다 (예: 최진립전적및유품 → 최진립)
+- DURING_REIGN_OF: 이 유산 자체가 그 왕의 재위기에 건립·창건되었거나 사건이 있었다. 창건한 사람이 아니라 '그때의 왕'이다. kind(건립·창건·완성·사건), year.
+  그 왕이 이미 FOUNDED_BY·COMPLETED_BY라면 DURING_REIGN_OF를 따로 쓰지 않는다.
+  이 유산이 아니라 이 유산이 있는 절(예: 불국사)의 창건 이야기라면 아래 '장소 → 왕' DURING_REIGN_OF로 뽑는다
+- BELONGED_TO: 이 유산이 그 인물의 유품이다 (예: 최진립전적및유품 → 최진립)
 - RESIDENCE_OF: 이 유산이 그 인물이 살았던 집·집터다 (예: 경주 월암종택 → 김호)
 - 위 어디에도 맞지 않는 인물(글씨·저자·화원·가족·이름만 나오는 사람 등)은 뽑지 않는다
 [관계 — 이 유산 → 사건(Event: 이름이 붙은 역사 사건 — 전쟁·난·변란·침입. 예: 임진왜란, 정유재란, 병자호란, 비담의 난, 몽골 침입, 삼국통일 전쟁)]
 - 시대 이름(일제강점기), 전설·설화, 창건·중수·보수·해체, 도굴, 지정·등재, 발굴 조사는 사건으로 뽑지 않는다
-- RELATED_EVENT: 그 사건과 관련된다 (예: 경주 명활성 → 비담의 난)
+- RELATED_TO: 그 사건과 관련된다 (예: 경주 명활성 → 비담의 난)
 [주어가 '이 유산'이 아닌 관계]
 - PARTICIPATED_IN: 인물 → 사건. subject_kind='인물', subject=인물 이름 (예: 최진립 → 임진왜란, role='의병')
-- REIGN_CONTEXT: 장소 → 왕. 설명문에 나오는 다른 사찰·장소가 그 왕의 재위기에 창건된 경우. subject_kind='장소', subject=장소 이름 (예: 분황사 → 선덕여왕, year 634)
+- DURING_REIGN_OF: 장소 → 왕. 설명문에 나오는 다른 사찰·장소가 그 왕의 재위기에 창건된 경우. subject_kind='장소', subject=장소 이름 (예: 분황사 → 선덕여왕, year 634)
 
 [이름 통일 규칙]
 - 왕은 '선덕여왕', '문무왕', '경덕왕'처럼 시호+왕(문무대왕→문무왕, 선덕왕(여왕)→선덕여왕). 조선 왕도 '세종', '영조'처럼 묘호만
@@ -265,10 +267,10 @@ MANUAL_TRIPLES = [     # 사람이 근거를 확인하고 더하거나 고친 �
     {"id": "13-37-0000470000000", "subject_kind": "인물", "subject": "김유신", "relation": "PARTICIPATED_IN",
      "object": "비담의 난", "object_kind": "Event", "role": "평정",
      "evidence": "선덕여왕 때는 비담(毗曇)이 이 곳을 근거로 반란을 일으켰으나 김유신이 평정하기도 했으며"},     # 경주 명활성
-    {"id": "13-37-0000470000000", "subject_kind": "이 유산", "subject": None, "relation": "REIGN_CONTEXT",
+    {"id": "13-37-0000470000000", "subject_kind": "이 유산", "subject": None, "relation": "DURING_REIGN_OF",
      "object": "선덕여왕", "object_kind": "Person", "kind": "사건",
      "evidence": "선덕여왕 때는 비담(毗曇)이 이 곳을 근거로 반란을 일으켰으나"},                                  # 경주 명활성
-    {"id": "13-37-0000250000000", "subject_kind": "이 유산", "subject": None, "relation": "REIGN_CONTEXT",
+    {"id": "13-37-0000250000000", "subject_kind": "이 유산", "subject": None, "relation": "DURING_REIGN_OF",
      "object": "선덕여왕", "object_kind": "Person", "kind": "사건",
      "evidence": "선덕여왕 때 백제군이 이 산을 넘어 옥문곡(일명 여근곡)까지 침입한"},                              # 경주 부산성
     {"id": "31-37-0006040000000", "subject_kind": "인물", "subject": "김석견", "relation": "PARTICIPATED_IN",
@@ -288,40 +290,40 @@ MANUAL_TRIPLES = [     # 사람이 근거를 확인하고 더하거나 고친 �
         ("12-37-0006230000000", "경주시 황남동 미추왕릉 지구에 있는 신라 무덤인 황남대총은"),                       # 황남대총 북분 금팔찌 및 금반지
         ("12-37-0006260000000", "경주시 황남동 미추왕릉 지구에 있는 삼국시대 신라 무덤인 황남대총에서 발견된")]],  # 황남대총 북분 금제 고배
     # 5-① 황룡사 9층 목탑 — 선덕여왕 12년(643)에 짓기 시작해 645년 완공
-    {"id": "13-37-0000060000000", "subject_kind": "이 유산", "subject": None, "relation": "REIGN_CONTEXT",
+    {"id": "13-37-0000060000000", "subject_kind": "이 유산", "subject": None, "relation": "DURING_REIGN_OF",
      "object": "선덕여왕", "object_kind": "Person", "kind": "완성", "year": 645,
      "evidence": "선덕여왕 12년(643)에는 당나라에서 유학하고 돌아온 자장의 권유로 외적의 침입을 막기위한 바램의 9층 목탑을 짓게 되는데, 각 층마다 적국을 상징하도록 하였으며, 백제의 장인 아비지에 의해 645년에 완공되었다."},  # 경주 황룡사지
     # 5-② 분황사 창건(634) — 절터 유산에 바로 잇는다
-    {"id": "13-37-0005480000000", "subject_kind": "이 유산", "subject": None, "relation": "REIGN_CONTEXT",
+    {"id": "13-37-0005480000000", "subject_kind": "이 유산", "subject": None, "relation": "DURING_REIGN_OF",
      "object": "선덕여왕", "object_kind": "Person", "kind": "창건", "year": 634,
      "evidence": "‘분황사’는 선덕여왕 3년(634)에 창건되었으며"},                                                    # 경주 분황사지
     # 5-③(가) 흥륜사지 — 근거를 '영묘사터' 문장으로(LLM은 불상을 만든 문장으로 '건립'), 설로만 전하므로 kind '창건(설)'
-    {"id": "13-37-0000150000000", "subject_kind": "이 유산", "subject": None, "relation": "REIGN_CONTEXT",
+    {"id": "13-37-0000150000000", "subject_kind": "이 유산", "subject": None, "relation": "DURING_REIGN_OF",
      "object": "선덕여왕", "object_kind": "Person", "kind": "창건(설)",
      "evidence": "‘영묘사’라고 새겨진 기와조각이 출토되어 선덕여왕 때 창건된 영묘사터로 보기도 한다."},              # 경주 흥륜사지
 ]
 DROP_TRIPLES = {        # LLM 추출 가운데 사람이 보고 뺀 것 — (유산 id, 관계, 대상)
     ("24-37-0000990000000", "COMMEMORATES", "최진립"),     # 충의당 — 기리는 곳이 아니라 최진립이 살았던 집(위 RESIDENCE_OF)
-    ("12-37-0006230000000", "PART_OF_SITE", "미추왕릉 지구"),  # 황남대총 북분 금팔찌 및 금반지 — 소속이 아니라 출토(위 EXCAVATED_FROM)
-    ("12-37-0006260000000", "PART_OF_SITE", "미추왕릉 지구"),  # 황남대총 북분 금제 고배 — 〃
-    ("13-37-0000070000000", "PART_OF_SITE", "황룡사"),        # 경주 망덕사지 — '황룡사 … 와 함께 중요한 사찰' 비교 문장
-    ("21-37-0006080000000", "PART_OF_SITE", "분황사"),        # 경주 사천왕사지 당간지주 — '분황사 당간지주 이후' 비교 문장
+    ("12-37-0006230000000", "LOCATED_IN", "미추왕릉 지구"),  # 황남대총 북분 금팔찌 및 금반지 — 소속이 아니라 출토(위 EXCAVATED_FROM)
+    ("12-37-0006260000000", "LOCATED_IN", "미추왕릉 지구"),  # 황남대총 북분 금제 고배 — 〃
+    ("13-37-0000070000000", "LOCATED_IN", "황룡사"),        # 경주 망덕사지 — '황룡사 … 와 함께 중요한 사찰' 비교 문장
+    ("21-37-0006080000000", "LOCATED_IN", "분황사"),        # 경주 사천왕사지 당간지주 — '분황사 당간지주 이후' 비교 문장
     # A-1 비교 · 이웃 문장을 '속한다'로 뽑은 것
-    ("13-37-0000300000000", "PART_OF_SITE", "성덕왕릉"),      # 경주 흥덕왕릉 — '성덕왕릉과 원성왕릉의 형식을 많이 본따고'
-    ("13-37-0000300000000", "PART_OF_SITE", "원성왕릉"),
-    ("12-37-0005810000000", "PART_OF_SITE", "축서사"),        # 경주 골굴암 마애여래좌상 — '봉화 축서사 … 와 유사한'
-    ("13-37-0000070000000", "PART_OF_SITE", "사천왕사"),      # 경주 망덕사지 — '황룡사, 사천왕사, 황복사와 함께 중요한 사찰'
-    ("13-37-0000070000000", "PART_OF_SITE", "황복사"),
-    ("21-37-0006080000000", "PART_OF_SITE", "보분동사지"),    # 경주 사천왕사지 당간지주 — '… 보분동사지 등에서 확인되는 형식'
-    ("12-37-0006650000000", "PART_OF_SITE", "능지탑"),        # 경주 낭산 마애보살삼존좌상 — '능지탑이 이곳과 가까이 있는 점'
-    ("18-37-0000830000000", "PART_OF_SITE", "심수정"),        # 경주 양동마을 강학당 — 이웃 건물
-    ("18-37-0000830000000", "PART_OF_SITE", "안락정"),        # 〃 '안락정과 함께'
+    ("13-37-0000300000000", "LOCATED_IN", "성덕왕릉"),      # 경주 흥덕왕릉 — '성덕왕릉과 원성왕릉의 형식을 많이 본따고'
+    ("13-37-0000300000000", "LOCATED_IN", "원성왕릉"),
+    ("12-37-0005810000000", "LOCATED_IN", "축서사"),        # 경주 골굴암 마애여래좌상 — '봉화 축서사 … 와 유사한'
+    ("13-37-0000070000000", "LOCATED_IN", "사천왕사"),      # 경주 망덕사지 — '황룡사, 사천왕사, 황복사와 함께 중요한 사찰'
+    ("13-37-0000070000000", "LOCATED_IN", "황복사"),
+    ("21-37-0006080000000", "LOCATED_IN", "보분동사지"),    # 경주 사천왕사지 당간지주 — '… 보분동사지 등에서 확인되는 형식'
+    ("12-37-0006650000000", "LOCATED_IN", "능지탑"),        # 경주 낭산 마애보살삼존좌상 — '능지탑이 이곳과 가까이 있는 점'
+    ("18-37-0000830000000", "LOCATED_IN", "심수정"),        # 경주 양동마을 강학당 — 이웃 건물
+    ("18-37-0000830000000", "LOCATED_IN", "안락정"),        # 〃 '안락정과 함께'
     # A-2 넓은 지역 유산 → 그 안에 있는 곳(방향이 거꾸로). 바른 방향은 아래 AREA_MEMBERS로 다시 잇는다
-    *[("13-37-0001610000000", "PART_OF_SITE", x) for x in ("계림", "동궁과 월지", "내물왕릉", "월성", "첨성대")],                 # 경주 동부 사적지대
-    *[("13-37-0005640000000", "PART_OF_SITE", x) for x in ("탈해왕릉", "백률사", "동천동 고분군", "굴불사", "소금강산", "표암")],  # 경주 금강산 표암봉 일원(2022)
-    *[("13-37-0001630000000", "PART_OF_SITE", x) for x in ("능지탑", "사천왕사", "구황리 삼층석탑")],                             # 경주 낭산 일원
-    *[("13-37-0003110000000", "PART_OF_SITE", x) for x in ("남산신성", "미륵곡", "포석정")],                                       # 경주 남산 일원
-    *[("23-37-0000850000000", "PART_OF_SITE", x) for x in ("일성재", "귀산서사")],                                                 # 종오정일원
+    *[("13-37-0001610000000", "LOCATED_IN", x) for x in ("계림", "동궁과 월지", "내물왕릉", "월성", "첨성대")],                 # 경주 동부 사적지대
+    *[("13-37-0005640000000", "LOCATED_IN", x) for x in ("탈해왕릉", "백률사", "동천동 고분군", "굴불사", "소금강산", "표암")],  # 경주 금강산 표암봉 일원(2022)
+    *[("13-37-0001630000000", "LOCATED_IN", x) for x in ("능지탑", "사천왕사", "구황리 삼층석탑")],                             # 경주 낭산 일원
+    *[("13-37-0003110000000", "LOCATED_IN", x) for x in ("남산신성", "미륵곡", "포석정")],                                       # 경주 남산 일원
+    *[("23-37-0000850000000", "LOCATED_IN", x) for x in ("일성재", "귀산서사")],                                                 # 종오정일원
     # B-1 유적이 자기 자신(또는 같은 곳)에서 '출토'된 것 — 원문은 '이곳을 발굴하니 다른 유물이 나왔다'
     ("13-37-0002630000000", "EXCAVATED_FROM", "경주 동방동 와요지"),
     ("13-37-0000820000000", "EXCAVATED_FROM", "경주 천군동 사지"),
@@ -338,16 +340,34 @@ DROP_TRIPLES = {        # LLM 추출 가운데 사람이 보고 뺀 것 — (유
     ("16-37-0005400000000", "EXCAVATED_FROM", "신라고분"),    # 경주개 동경이 — '신라고분에서 토우로 발굴'(개 모양 토우가 나온 것, 개가 출토된 것 아님)
     # C-2 유산과 이름만 같은 장소 노드를 따로 만들어 자기에게 이은 것 — 그 장소에 이어진 다른 유산이 없어 정보가 없다
     #   (동부사적지대는 A-2로 속한 유산 5건이 생겨 남긴다)
-    ("13-37-0000430000000", "REPRESENTS_SITE", "금척리 고분군"),
-    ("13-37-0002190000000", "REPRESENTS_SITE", "배동 삼릉"),
-    ("13-37-0003500000000", "REPRESENTS_SITE", "구정동 고분군"),
-    ("23-37-0001150000000", "REPRESENTS_SITE", "손순유허"),
-    # C-1 '대릉원 내에 있는 무덤' — 안에 있다는 뜻(PART_OF_SITE → 대릉원은 이미 있음)을 '대표한다'로도 넣은 것
-    ("13-37-0001750000000", "REPRESENTS_SITE", "대릉원"),     # 경주 미추왕릉
-    # C-3 경주 불국사는 불국사 그 자체 — 아래 REPRESENTS_SITE로 바꾸므로 자기에게 '속한다'는 지운다
-    ("13-37-0005020000000", "PART_OF_SITE", "불국사"),
+    ("13-37-0000430000000", "REPRESENTS", "금척리 고분군"),
+    ("13-37-0002190000000", "REPRESENTS", "배동 삼릉"),
+    ("13-37-0003500000000", "REPRESENTS", "구정동 고분군"),
+    ("23-37-0001150000000", "REPRESENTS", "손순유허"),
+    # C-1 '대릉원 내에 있는 무덤' — 안에 있다는 뜻(LOCATED_IN → 대릉원은 이미 있음)을 '대표한다'로도 넣은 것
+    ("13-37-0001750000000", "REPRESENTS", "대릉원"),     # 경주 미추왕릉
+    # C-3 경주 불국사는 불국사 그 자체 — 아래 REPRESENTS로 바꾸므로 자기에게 '속한다'는 지운다
+    ("13-37-0005020000000", "LOCATED_IN", "불국사"),
+    # 장소 규칙 통일 — 분황사지는 '대표한다'가 이미 있으므로 겹치는 '속한다'를 지운다
+    ("13-37-0005480000000", "LOCATED_IN", "분황사"),
+    ("13-37-0000180000000", "LOCATED_IN", "안압지"),        # 경주 동궁과 월지 — 〃 ('대표한다 → 안압지'가 이미 있음)
+    # 같은 이름의 장소에 자기 말고 아무것도 없는 '속한다'(C-2와 같은 경우) — 포석정지 → 남산 등 다른 장소 연결은 남는다
+    ("13-37-0000150000000", "LOCATED_IN", "흥륜사지"),          # 경주 흥륜사지
+    ("13-37-0000010000000", "LOCATED_IN", "포석정"),            # 경주 포석정지
+    ("13-37-0001590000000", "LOCATED_IN", "이견대"),            # 경주 이견대
+    ("13-37-0004760000000", "LOCATED_IN", "황성동 고분"),       # 경주 황성동 고분
+    ("13-37-0004190000000", "LOCATED_IN", "용강동 원지 유적"),  # 경주 용강동 원지 유적
 }
-# C-3 장소 자체를 지정한 유산 → 그 장소(다른 유산들이 PART_OF_SITE로 속해 있는 곳). 근거는 그 유산 자신의 설명문
+# 장소 규칙 통일 — 장소 '전체'를 지정한 유산(절터 · 서원)이 '속한다'로 뽑힌 것을 '대표한다'로 바꾼다(근거는 LLM 추출 그대로)
+#   그 장소에 다른 유산(석탑 · 건물)이 속해 있어 전체 / 일부를 구별할 의미가 있는 것만
+SITE_RECLASS = {
+    ("13-37-0000310000000", "LOCATED_IN", "감은사"): "REPRESENTS",       # 경주 감은사지 (← 동·서 삼층석탑)
+    ("13-37-0000460000000", "LOCATED_IN", "원원사"): "REPRESENTS",       # 경주 원원사지 (← 동·서 삼층석탑)
+    ("13-37-0000060000000", "LOCATED_IN", "황룡사"): "REPRESENTS",       # 경주 황룡사지 (← 구층목탑 금동찰주본기)
+    ("13-37-0000450000000", "LOCATED_IN", "장항리사지"): "REPRESENTS",   # 경주 장항리 사지 (← 서 오층석탑)
+    ("23-37-0000880000000", "LOCATED_IN", "용산서원"): "REPRESENTS",     # 용산서원 (← 충의당)
+}
+# C-3 장소 자체를 지정한 유산 → 그 장소(다른 유산들이 LOCATED_IN로 속해 있는 곳). 근거는 그 유산 자신의 설명문
 REPRESENTS = [
     ("18-37-0001890000000", "양동마을", "월성 손씨와 여강 이씨의 양대문벌로 이어 내려온 동족마을로"),                                    # 경주 양동마을
     ("13-37-0003110000000", "남산", "경주 남산은 금오산이라고도 하며, 신라 천년의 역사를 통해 가장 신성시 되어왔던 곳이다."),              # 경주 남산 일원
@@ -359,7 +379,7 @@ REPRESENTS = [
     ("13-37-0001540000000", "옥산서원", "이곳은 선조 5년(1572)에 경주부윤 이제민이 처음 세웠고, 그 다음해에 임금에게 ‘옥산’이라는 이름을 받아 사액서원이 되었다."),  # 경주 옥산서원
     ("12-37-0004130000000", "독락당", "독락당은 회재 이언적 선생의 제사를 받드는 옥산서원 뒤편에 있는 사랑채이다."),                       # 경주 독락당
 ]
-MANUAL_TRIPLES += [{"id": i, "subject_kind": "이 유산", "subject": None, "relation": "REPRESENTS_SITE", "object": site,
+MANUAL_TRIPLES += [{"id": i, "subject_kind": "이 유산", "subject": None, "relation": "REPRESENTS", "object": site,
                     "object_kind": "Site", "evidence": ev} for i, site, ev in REPRESENTS]
 # D 불상 복장(배 속)에서 나온 전적 — LLM이 못 뽑은 FOUND_IN
 MANUAL_TRIPLES += [{"id": "12-37-0009590000000", "subject_kind": "이 유산", "subject": None, "relation": "FOUND_IN",   # 경주 기림사 소조비로자나불 복장전적
@@ -382,11 +402,11 @@ AREA_MEMBERS = [
      "주요 문화유산으로는 경주 남산 미륵곡 석조여래좌상(보물), 경주 포석정지(사적), 경주 남산신성(사적) 등이 있는데",
      ["12-37-0001360000000", "13-37-0000010000000", "13-37-0000220000000"]),                                                  # 미륵곡 석조여래좌상 · 포석정지 · 남산신성
 ]
-MANUAL_TRIPLES += [{"id": m, "subject_kind": "이 유산", "subject": None, "relation": "PART_OF_SITE", "object": site,
+MANUAL_TRIPLES += [{"id": m, "subject_kind": "이 유산", "subject": None, "relation": "LOCATED_IN", "object": site,
                     "object_kind": "Site", "evidence": ev, "evidence_from": area, "if_missing": True}
                    for area, site, ev, members in AREA_MEMBERS for m in members]
 MENTION_RECLASS = {     # 예전 MENTIONS_PERSON 추출 가운데 새 관계로 옮기는 것 — (유산 명칭, 인물) → 관계. 나머지 MENTIONS_PERSON은 버린다
-    ("최진립전적및유품", "최진립"): "RELIC_OF",                 # '장군의 유품이다'
+    ("최진립전적및유품", "최진립"): "BELONGED_TO",                 # '장군의 유품이다'
     ("경주 월암종택", "김호"): "RESIDENCE_OF",                  # '김호가 살았던 집이다'
     ("경주 재매정", "김유신"): "RESIDENCE_OF",                  # '김유신 장군 집에 있던 우물이다'
     ("경주 양동마을 사호당 고택", "이능승"): "RESIDENCE_OF",     # '이능승 선생이 살았던 집'
@@ -442,6 +462,7 @@ def attach(raw: list[dict]):
     final, unresolved, dropped_names = [], [], 0
     for t in kept:
         t = dict(t)
+        t["relation"] = OLD_NAMES.get(t["relation"], t["relation"])    # 저장된 추출 결과의 예전 이름 → TTL 이름
         if t["object_kind"] == "Heritage":
             target = resolve(t["object"], t["id"])
             if not target:
@@ -468,11 +489,12 @@ def attach(raw: list[dict]):
             continue
         if (t["id"], t["relation"], t["object"]) in DROP_TRIPLES:
             continue
+        t["relation"] = SITE_RECLASS.get((t["id"], t["relation"], t["object"]), t["relation"])
         final.append(t)
     print(f"수동 보정으로 버린 트리플(인물·사건 아님) {dropped_names}개")
     print("관계별 트리플:", dict(Counter(t["relation"] for t in final)))
 
-    # 같은 (유산, 인물) 쌍에 FOUNDED_BY·COMPLETED_BY가 있으면 REIGN_CONTEXT를 뺀다
+    # 같은 (유산, 인물) 쌍에 FOUNDED_BY·COMPLETED_BY가 있으면 DURING_REIGN_OF를 뺀다
     pair_rels = defaultdict(set)
     for t in final:
         if t["subject_kind"] == "이 유산" and t["object_kind"] == "Person":
@@ -481,7 +503,7 @@ def attach(raw: list[dict]):
         if t["subject_kind"] != "이 유산" or t["object_kind"] != "Person":
             return False
         rels = pair_rels[(t["id"], t["object"])]
-        if t["relation"] == "REIGN_CONTEXT":
+        if t["relation"] == "DURING_REIGN_OF":
             return bool(rels & {"FOUNDED_BY", "COMPLETED_BY"})
         return False
     n0 = len(final)
@@ -547,8 +569,9 @@ def attach(raw: list[dict]):
     for label in ("Person", "Site", "Event"):
         run(f"CREATE CONSTRAINT mp_{label.lower()}_name IF NOT EXISTS FOR (n:{label}) REQUIRE n.name IS UNIQUE")
 
-    # 다시 붙일 때 같은 결과가 되도록 — LLM이 만든 관계와 Person·Site·Event 노드를 먼저 지운다
-    run("MATCH (:MP)-[r]->(:MP) WHERE r.source IN ['llm', 'manual'] DELETE r")
+    # 다시 붙일 때 같은 결과가 되도록 — 설명문에서 붙인 관계(예전 이름 포함)와 Person·Site·Event 노드를 먼저 지운다
+    text_rels = sorted(set(RELATIONS) | set(OLD_NAMES) | {"POSTHUMOUS_CONTEXT", "MENTIONS_PERSON"})
+    run("MATCH (:MP)-[r]->(:MP) WHERE type(r) IN $rels DELETE r", rels=text_rels)
     run("MATCH (n:MP) WHERE n:Person OR n:Site OR n:Event DETACH DELETE n")
 
     nodes = []
@@ -565,8 +588,7 @@ def attach(raw: list[dict]):
                  "reignEnd": reigns[n].reignEnd if label == "Person" and n in reigns else None}
                 for n in sorted({n for l, n in nodes if l == label})]
         run(f"""UNWIND $rows AS r MERGE (x:{label}:MP {{name: r.name}})
-                SET x.aliases = r.aliases, x.reignStart = r.reignStart, x.reignEnd = r.reignEnd,
-                    x.reignSource = CASE WHEN r.reignStart IS NULL THEN null ELSE 'LLM 일반 지식(설명문 아님)' END""", rows=rows)
+                SET x.aliases = r.aliases, x.reignStart = r.reignStart, x.reignEnd = r.reignEnd""", rows=rows)   # 재위 연도는 LLM 일반 지식(TTL 설명에 적음)
 
     props = ("evidence", "role", "kind", "year", "area", "findspot_raw", "part")
     by_shape = defaultdict(list)
@@ -574,9 +596,6 @@ def attach(raw: list[dict]):
         p = {k: t[k] for k in props if t.get(k) not in (None, "")}
         if "findspot_raw" in p:
             p["findspotRaw"] = p.pop("findspot_raw")
-        p.update(source=t.get("source", "llm"))
-        if p["source"] == "llm":
-            p["model"] = MODEL
         if t["relation"] == "PARTICIPATED_IN":
             p["source_id"] = t["id"]
         elif t.get("evidence_from"):      # 근거가 다른 유산의 설명문에 있는 연결 — 그 유산 id
@@ -596,9 +615,9 @@ def attach(raw: list[dict]):
     for r in run("MATCH (n:MP) WITH [l IN labels(n) WHERE l <> 'MP'][0] AS l RETURN l, count(*) AS c ORDER BY c DESC"):
         print(f"  {r['l']:<14}{r['c']}")
     print("[관계 — 설명문에서 붙인 것(LLM 추출 + 수동)]")
-    for r in run("""MATCH (a:MP)-[x]->(b:MP) WHERE x.source IN ['llm', 'manual']
+    for r in run("""MATCH (a:MP)-[x]->(b:MP) WHERE type(x) IN $rels
                     RETURN [l IN labels(a) WHERE l <> 'MP'][0] AS s, type(x) AS t, [l IN labels(b) WHERE l <> 'MP'][0] AS d,
-                           count(*) AS c ORDER BY c DESC"""):
+                           count(*) AS c ORDER BY c DESC""", rels=list(RELATIONS)):
         print(f"  ({r['s']})-[{r['t']}]->({r['d']})  {r['c']}")
     print("저장 →", FINAL_PATH)
     driver.close()

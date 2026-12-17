@@ -5,9 +5,11 @@
   python load_structured.py --reset   # MP 노드를 모두 지우고 처음부터 적재
 
 만드는 것
-  노드: Heritage, Designation, HeritageType, Era, Organization   (모두 :MP 라벨 함께)
-  관계: HAS_DESIGNATION, OF_TYPE, FROM_ERA, MANAGED_BY, OWNED_BY
-  유형은 유산이 실제로 붙은 것(가장 깊은 단계)만 노드로 만든다. SUB_TYPE_OF·상위 유형 노드는 두지 않고 상위 분류는 path로 거른다.
+  노드: Heritage, Designation, Era, Organization   (모두 :MP 라벨 함께)
+  관계: DESIGNATED_AS, ORIGINATED_IN, MANAGED_BY, OWNED_BY
+  Heritage 속성: name, aliases, createdIn(원문 시대 칸의 연도), contentId(설명문 원문), lat, lon
+  ORIGINATED_IN 관계 속성: source(원문 시대 칸 표기 그대로), isEraInferred(연대로 추정했으면 true, 원문에 시대가 있으면 false)
+  유형 4단은 노드가 아니라 Heritage 속성 g · b · m · s(원문 gcodeName · bcodeName · mcodeName · scodeName 그대로, 빈칸은 null)로 넣는다.
 설명문에서 뽑는 Site·Person·Event와 나머지 관계는 extract_text.py가 만든다.
 """
 import json
@@ -46,7 +48,7 @@ def year_to_era(y: int) -> str:
 
 
 def parse_era(raw: str) -> tuple[list[str], str | None, int | None]:
-    """ccceName → (시대 목록, eraBasis, madeYear)"""
+    """ccceName → (시대 목록, 근거 '원문' / '연대 추정', 연도)"""
     raw = (raw or "").strip()
     years = [int(y) for y in YEAR.findall(raw)]
     made_year = years[0] if years else None
@@ -91,26 +93,19 @@ for h in heritage:
     eras, basis, made_year = parse_era(h.get("ccceName"))
     era_report[(h.get("ccceName") or "", tuple(eras), basis)] += 1
 
-    names = []
-    for k in LEVELS:
-        if not h.get(k):
-            break
-        names.append(h[k])
-    types = [{"path": ">".join(names[: i + 1]), "name": n} for i, n in enumerate(names)]
-
     rows.append({
         "id": h["id"],
         "name": h["ccbaMnm1"],
         "aliases": [h["ccbaMnm2"]] if h.get("ccbaMnm2") else [],
-        "eraRaw": h.get("ccceName") or None,
-        "eraBasis": basis,
-        "madeYear": made_year,
+        "eraRaw": h.get("ccceName") or None,                                     # → ORIGINATED_IN.source
+        "eraInferred": {"연대 추정": True, "원문": False}.get(basis),            # → ORIGINATED_IN.isEraInferred
+        "createdIn": made_year,
         "lat": to_float(h.get("latitude")),
         "lon": to_float(h.get("longitude")),
-        "body": h.get("content") or None,
+        "contentId": h.get("content") or None,
         "designation": h["ccmaName"],
-        "designationCode": h["ccbaKdcd"],
-        "types": types,
+        # 유형 4단 — 원문 칸 그대로(반복 '무덤>무덤'도 고치지 않음), 빈 글자는 null
+        **{prop: h.get(col) or None for prop, col in zip("gbms", LEVELS)},
         "eras": eras,
         "admin": (h.get("ccbaAdmin") or "").strip() or None,
         "owner": (h.get("ccbaPoss") or "").strip() or None,
@@ -129,7 +124,8 @@ if "--reset" in sys.argv:
     print("MP 노드 모두 삭제")
 
 CONSTRAINTS = [("Heritage", "id"), ("Designation", "name"), ("Era", "name"),
-               ("Organization", "name"), ("HeritageType", "path")]
+               ("Organization", "name")]
+run("DROP CONSTRAINT mp_heritagetype_path IF EXISTS")      # 예전 유형 노드용 — 유형은 이제 Heritage 속성
 for label, prop in CONSTRAINTS:
     run(f"CREATE CONSTRAINT mp_{label.lower()}_{prop} IF NOT EXISTS "
         f"FOR (n:{label}) REQUIRE n.{prop} IS UNIQUE")
@@ -141,23 +137,19 @@ run("""UNWIND range(0, size($eras) - 1) AS i
 LOAD = """
 UNWIND $rows AS r
 MERGE (h:Heritage:MP {id: r.id})
-SET h.name = r.name, h.aliases = r.aliases, h.eraRaw = r.eraRaw, h.eraBasis = r.eraBasis,
-    h.madeYear = r.madeYear, h.lat = r.lat, h.lon = r.lon, h.body = r.body
+SET h.name = r.name, h.aliases = r.aliases,
+    h.createdIn = r.createdIn, h.lat = r.lat, h.lon = r.lon, h.contentId = r.contentId,
+    h.g = r.g, h.b = r.b, h.m = r.m, h.s = r.s
 
-MERGE (d:Designation:MP {name: r.designation}) SET d.code = r.designationCode
-MERGE (h)-[:HAS_DESIGNATION]->(d)
+MERGE (d:Designation:MP {name: r.designation})
+MERGE (h)-[:DESIGNATED_AS]->(d)
 
 WITH h, r
 CALL (h, r) {
-  WITH h, r WHERE size(r.types) > 0
-  WITH h, last(r.types) AS t
-  MERGE (ty:HeritageType:MP {path: t.path}) SET ty.name = t.name
-  MERGE (h)-[:OF_TYPE]->(ty)
-}
-CALL (h, r) {
   UNWIND r.eras AS en
   MATCH (e:Era:MP {name: en})
-  MERGE (h)-[:FROM_ERA]->(e)
+  MERGE (h)-[o:ORIGINATED_IN]->(e)
+  SET o.source = r.eraRaw, o.isEraInferred = r.eraInferred
 }
 CALL (h, r) {
   WITH h, r WHERE r.admin IS NOT NULL
@@ -185,14 +177,14 @@ print("[관계]")
 for r in run("MATCH (:MP)-[x]->(:MP) RETURN type(x) AS t, count(*) AS c ORDER BY c DESC"):
     print(f"  {r['t']:<16}{r['c']}")
 print("[시대별 유산]")
-for r in run("""MATCH (e:Era:MP) OPTIONAL MATCH (h:Heritage)-[:FROM_ERA]->(e)
+for r in run("""MATCH (e:Era:MP) OPTIONAL MATCH (h:Heritage)-[:ORIGINATED_IN]->(e)
                 RETURN e.name AS era, e.order AS o, count(h) AS c ORDER BY o"""):
     print(f"  {r['era']:<8}{r['c']}")
-no_era = run("MATCH (h:Heritage:MP) WHERE NOT (h)-[:FROM_ERA]->() RETURN count(h) AS c")[0]["c"]
+no_era = run("MATCH (h:Heritage:MP) WHERE NOT (h)-[:ORIGINATED_IN]->() RETURN count(h) AS c")[0]["c"]
 print(f"  (시대 없음) {no_era}")
 
 out = BASE / "era_mapping_report.tsv"
-out.write_text("ccceName\t시대\teraBasis\t건수\n" + "\n".join(
+out.write_text("ccceName\t시대\t근거\t건수\n" + "\n".join(
     f"{raw}\t{','.join(e)}\t{b or ''}\t{c}" for (raw, e, b), c in sorted(era_report.items(), key=lambda x: -x[1])),
     encoding="utf-8")
 print(f"\n시대 대응 결과 → {out.name}")

@@ -137,45 +137,51 @@ def graph_expand(heritage_ids: list[str]) -> pd.DataFrame:
 # ✏️ 5-3. Text2Cypher에 줄 보충 설명과 예문
 SCHEMA_NOTES = """
 - 그래프의 유산(Heritage) 358건은 모두 경상북도 경주시의 유산이다. '경주 유산'이라고 물어도 이름에 '경주'가 있는지로 거르지 않는다.
-- '종목'은 지정 종목(Designation: 국보, 보물, 사적 …)을 뜻한다. 유형 분류(HeritageType)와 다르다. '종목별'로 세라고 하면 Designation.name으로 묶는다.
-- '유물'은 유형 1단 '유물'을 뜻한다 — (h)-[:OF_TYPE]->(t:HeritageType) WHERE t.path STARTS WITH '유물'. 기록유산(비석·문서 등)과 유적건조물은 유물이 아니다.
-- Heritage.name은 공식 명칭이다(예: '경주 첨성대', '경주 불국사 다보탑'). Heritage.body는 긴 설명문 원문이라 결과로 돌려주지 않고 WHERE에서만 쓴다.
+- '종목'은 지정 종목(Designation: 국보, 보물, 사적 …)을 뜻한다. 유형 분류(Heritage 속성 g · b · m · s)와 다르다. '종목별'로 세라고 하면 Designation.name으로 묶는다.
+- Heritage.name은 공식 명칭이다(예: '경주 첨성대', '경주 불국사 다보탑'). Heritage.contentId는 긴 설명문 원문이라 결과로 돌려주지 않고 WHERE에서만 쓴다.
 - 한 유산에 관리기관 · 장소 · 인물이 여러 개 붙을 수 있다. 유산 목록은 collect(DISTINCT ...)로 묶으면 유산 하나가 한 행이 된다.
 - Person(인물) · Site(장소: 사찰·절터·무덤·출토지·박물관) · Event(사건: 전쟁·난·침입)는 설명문에서 LLM이 뽑아 붙인 노드다.
-  설명문에서 붙인 관계에는 source('llm' = LLM 추출, 'manual' = 사람이 근거를 확인해 더함)와 evidence(설명문 근거 구절)가 있다. 답의 근거를 보이려면 r.evidence를 함께 돌려준다.
+  설명문에서 붙인 관계에는 evidence(설명문 근거 구절)가 있다. 답의 근거를 보이려면 r.evidence를 함께 돌려준다.
   인물과 이어진 관계는 뜻이 다르다: TOMB_OF(무덤의 주인) · COMMEMORATES(기리는 곳) · FOUNDED_BY(건립 시작) · COMPLETED_BY(완성)
-  · REIGN_CONTEXT(그 왕의 재위기의 것, r.kind · r.year) · POSTHUMOUS_CONTEXT(사후의 연결·유언·전설)
-  · RELIC_OF(그 인물의 유품) · RESIDENCE_OF(그 인물이 살았던 집·집터).
+  · DURING_REIGN_OF(그 왕의 재위기의 것, r.kind · r.year)
+  · BELONGED_TO(그 인물의 유품) · RESIDENCE_OF(그 인물이 살았던 집·집터).
+  '건립을 시작한' 인물은 FOUNDED_BY, '완성한' 인물은 COMPLETED_BY로 찾는다. DURING_REIGN_OF의 kind로 찾지 않는다.
 - '○○와 관련된 유산'처럼 관계 종류를 정하지 않은 질문은 세 길을 모두 찾는다:
   ① 유산에서 인물로 바로 가는 관계 (h:Heritage)-[r]->(p:Person) — 관계 타입을 열어 두고 type(r)을 함께 돌려준다
-  ② 사건을 거치는 길 (h)-[:RELATED_EVENT]->(e:Event)<-[:PARTICIPATED_IN]-(p) — 예: 경주 명활성 → 비담의 난 ← 김유신(평정)
-  ③ 같은 절을 거치는 길 (h)-[:PART_OF_SITE]->(s:Site)<-[:PART_OF_SITE]-(:Heritage)-[:FOUNDED_BY|COMPLETED_BY]->(p) — 예: 원원사지 석탑 → 원원사 ← 원원사지 → 김유신
+  ② 사건을 거치는 길 (h)-[:RELATED_TO]->(e:Event)<-[:PARTICIPATED_IN]-(p) — 예: 경주 명활성 → 비담의 난 ← 김유신(평정)
+  ③ 같은 절을 거치는 길 (h)-[:LOCATED_IN|REPRESENTS]->(s:Site)<-[:LOCATED_IN|REPRESENTS]-(:Heritage)-[:FOUNDED_BY|COMPLETED_BY]->(p) — 예: 원원사지 석탑 → 원원사 ← 원원사지 → 김유신
   WHERE EXISTS { ① } OR EXISTS { ② } OR EXISTS { ③ }로 유산을 고르고 OPTIONAL MATCH로 각 길의 관계 · 사건 · 장소를 붙인다.
+  ③ 같은 절을 거치는 길은 왕이 아닌 인물(장군 · 승려 등)에도 쓴다. 장소의 DURING_REIGN_OF 길은 왕일 때 더하는 길이고 ①②③을 대신하지 않는다.
 - Person.name은 통일한 이름이다(왕은 '선덕여왕', '문무왕', '태종무열왕' 형식, 조선 왕은 '세종', '영조'). 다른 표기는 Person.aliases에 있다.
   왕은 reignStart · reignEnd(재위 연도, LLM 일반 지식)가 있다.
-- Site는 앞의 '경주'를 뺀 이름이다(예: '불국사', '분황사', '황남대총', '미추왕릉 지구', '국립경주박물관'). Site에서 왕으로 가는 REIGN_CONTEXT도 있다(예: 분황사 → 선덕여왕).
+- Site는 앞의 '경주'를 뺀 이름이다(예: '불국사', '분황사', '황남대총', '미추왕릉 지구', '국립경주박물관'). Site에서 왕으로 가는 DURING_REIGN_OF도 있다(예: 분황사 → 선덕여왕).
 - PARTICIPATED_IN은 Person → Event다(예: 최진립 → 임진왜란, r.role '의병'). 사건에 참여한 인물과 이어진 유산은 (h:Heritage)-[]->(p:Person)-[:PARTICIPATED_IN]->(e:Event)로 찾는다.
-- 설명문에서 뽑지 못한 관계가 있을 수 있다. 인물 · 사건 이름으로 찾은 결과가 없으면 h.body CONTAINS '이름'으로 찾는다.
-- 사찰 · 유적은 Site 노드다. 같은 절의 절터 유산(예: '경주 ○○사지') · 석탑 · 불상은 각각 PART_OF_SITE로 같은 Site에 이어져 있다.
-  사찰의 건립 · 창건 정보(FOUNDED_BY · COMPLETED_BY · REIGN_CONTEXT)는 절터 유산이나 Site에 붙어 있고 석탑에는 없을 수 있으므로,
-  사찰 → 석탑처럼 건너갈 때는 (a:Heritage)-[:PART_OF_SITE]->(s:Site)<-[:PART_OF_SITE]-(b:Heritage)로 같은 Site를 공유하는 유산으로 넘어간다.
-  유물이 어느 석탑에서 발견되었는지는 (유물)-[:FOUND_IN]->(석탑)이다.
-- 출토지는 (유물)-[:EXCAVATED_FROM]->(s:Site)이고 r.findspotRaw에 설명문 표기가 있다. 출토지 Site 자체를 지정한 유산은 (h)-[:REPRESENTS_SITE]->(s)로만 찾는다
-  (PART_OF_SITE는 그 장소 '안에 있는' 유산이지 장소 자체가 아니다).
-- REIGN_CONTEXT.kind 값은 '건립' · '창건' · '완성' · '창건(설)' · '사건' 다섯 가지다.
+- 설명문에서 뽑지 못한 관계가 있을 수 있다. 인물 · 사건 이름으로 찾은 결과가 없으면 h.contentId CONTAINS '이름'으로 찾는다.
+- 사찰 · 마을 · 유적은 Site 노드다. 유산과 장소의 관계는 두 가지다:
+  LOCATED_IN = 장소 '안에 있는 일부'(석탑 · 불상 · 건물 · 고택), REPRESENTS = 장소 '전체'를 지정한 유산(절터 '경주 ○○사지', '경주 양동마을', '경주 남산 일원').
+  예: 경주 감은사지 -REPRESENTS→ 감은사 ←LOCATED_IN- 경주 감은사지 동·서 삼층석탑.
+  · 장소 '안에 있는' 유산(목록 · 개수 · 종목별)은 LOCATED_IN만 쓴다 — 장소 전체를 지정한 유산은 그 안의 유산이 아니다(예: 양동마을에 있는 유산에 '경주 양동마을'은 들지 않는다).
+  · 장소 '자체'의 종목 · 관리기관 · 시대는 (h:Heritage)-[:REPRESENTS]->(s)의 h에서 본다(예: 양동마을의 종목 → 경주 양동마을의 Designation).
+  · 장소를 거쳐 다른 유산으로 건너갈 때는 양쪽 모두 두 관계를 쓴다 —
+    (a:Heritage)-[:LOCATED_IN|REPRESENTS]->(s:Site)<-[:LOCATED_IN|REPRESENTS]-(b:Heritage) WHERE a <> b.
+    사찰의 건립 · 창건 정보(FOUNDED_BY · COMPLETED_BY · DURING_REIGN_OF)는 절터 유산이나 Site에 붙어 있고 석탑에는 없을 수 있으므로 절터 → 석탑, 석탑 → 절터는 이렇게 건너간다.
+  유물이 어느 석탑에서 발견되었는지는 (유물)-[:FOUND_IN]->(석탑)이다. 석탑에서 발견된 유물은 (relic)-[:FOUND_IN]->(tower) 방향이다.
+- 출토지는 (유물)-[:EXCAVATED_FROM]->(s:Site)이고 r.findspotRaw에 설명문 표기가 있다.
+- DURING_REIGN_OF.kind 값은 '건립' · '창건' · '완성' · '창건(설)' · '사건' 다섯 가지다.
   '완성'은 재위기에 완공된 것(예: 경주 황룡사지 9층 목탑), '창건(설)'은 설명문이 '…로 보기도 한다'처럼 설로만 전하는 창건, '사건'은 재위기에 그곳에서 있었던 일이다.
-- '○○왕 재위기에 건립 · 창건 · 완성된 유산'은 유산에 바로 붙은 REIGN_CONTEXT만 본다 —
-  (h:Heritage)-[r:REIGN_CONTEXT]->(p:Person {name: '○○'}) WHERE r.kind IN ['건립', '창건', '창건(설)', '완성']. kind · year · evidence를 함께 돌려준다.
-  장소를 거치는 (h)-[:PART_OF_SITE]->(:Site)-[:REIGN_CONTEXT]->(p)는 쓰지 않는다 — 장소의 REIGN_CONTEXT는 '절의 창건 시기'일 뿐 그 절에 있는 개별 유산(후대 건물 · 불상 · 불화)이 그때 만들어졌다는 뜻이 아니다.
-- 왕과 '관련된 유산'처럼 연결 종류를 정하지 않은 질문은 유산이 속한 장소를 거치는 길 (h)-[:PART_OF_SITE]->(s:Site)-[:REIGN_CONTEXT]->(p)도 함께 찾고, 어느 길인지와 장소 이름을 결과 열로 돌려준다.
-- 유산 자체의 시기는 Heritage.madeYear(원문 시대 칸의 연도 — 대부분 비어 있음), Heritage.eraRaw(원문 시대 표기)로도 볼 수 있다.
+- '○○왕 재위기에 건립 · 창건 · 완성된 유산'은 유산에 바로 붙은 DURING_REIGN_OF만 본다 —
+  (h:Heritage)-[r:DURING_REIGN_OF]->(p:Person {name: '○○'}) WHERE r.kind IN ['건립', '창건', '창건(설)', '완성']. kind · year · evidence를 함께 돌려준다.
+  장소를 거치는 (h)-[:LOCATED_IN|REPRESENTS]->(:Site)-[:DURING_REIGN_OF]->(p)는 쓰지 않는다 — 장소의 DURING_REIGN_OF는 '절의 창건 시기'일 뿐 그 절에 있는 개별 유산(후대 건물 · 불상 · 불화)이 그때 만들어졌다는 뜻이 아니다.
+- 왕과 '관련된 유산'처럼 연결 종류를 정하지 않은 질문은 유산이 속하거나 대표하는 장소를 거치는 길 (h)-[:LOCATED_IN|REPRESENTS]->(s:Site)-[:DURING_REIGN_OF]->(p)도 함께 찾고, 어느 길인지와 장소 이름을 결과 열로 돌려준다.
+- 유산 자체의 시기는 Heritage.createdIn(원문 시대 칸의 연도 — 대부분 비어 있음), ORIGINATED_IN 관계의 r.source(원문 시대 표기)로도 볼 수 있다.
 - 관계 속성 role · kind는 LLM이 쓴 자유 기술이라 값이 제각각이다. 역할로 거를 때는 그 역할이 붙은 관계 하나에만 조건을 걸고(예: 사건 참여 역할이면 PARTICIPATED_IN에만),
   r.role과 r.evidence를 함께 본다(예: pr.role CONTAINS '의병' OR pr.evidence CONTAINS '의병'). 그 인물과 이어진 유산 쪽 관계에는 역할 조건을 걸지 않는다.
-- 유형 분류는 4단계이고 HeritageType.path는 '유적건조물>종교신앙>불교>탑'처럼 1단부터 이어 쓴 경로다.
-  Heritage는 OF_TYPE으로 '가장 깊은 단계' 유형 하나에만 이어져 있고 상위 유형 노드는 없다.
-  상위 분류로 거를 때는 경로 문자열로 거른다 — 1단은 t.path STARTS WITH '유물', 중간 단계는 t.path CONTAINS '불교'.
-- Era는 6개(삼국, 신라, 통일신라, 고려, 조선, 근대)이고 order가 시대 순이다. 시대를 알 수 없는 유산은 FROM_ERA가 없다.
-  한 유산이 두 시대에 이어질 수 있으므로 셀 때 count(DISTINCT h)를 쓴다. Heritage.eraRaw는 원문 시대 표기, eraBasis는 '원문' 또는 '연대 추정'.
+- 유형 분류 4단은 Heritage 속성 g(1단) · b(2단) · m(3단) · s(4단)이고 원문 그대로다(빈칸은 값 없음 = null). 유형 노드와 OF_TYPE 관계는 없다.
+  유형은 항상 g · b · m · s 속성으로 거른다. 같은 이름이 여러 단계에 있다(예: '무덤'은 b와 m 모두).
+  '아님' 조건은 coalesce(h.s, '') <> '…' 로 쓴다(그냥 <>면 빈칸 유산이 빠짐).
+  서로 다른 유산 두 개의 유형을 볼 때는 변수를 나눈다(t.s = '탑', b.b = '불교조각').
+- Era는 6개(삼국, 신라, 통일신라, 고려, 조선, 근대)이고 order가 시대 순이다. 시대를 알 수 없는 유산은 ORIGINATED_IN이 없다.
+  한 유산이 두 시대에 이어질 수 있으므로 셀 때 count(DISTINCT h)를 쓴다. ORIGINATED_IN의 r.source는 원문 시대 표기, r.isEraInferred는 연대로 추정했으면 true · 원문에 시대가 있으면 false.
 - 좌표는 Heritage.lat(위도) · Heritage.lon(경도)이고 없으면 null이다. 거리(미터)는
   point.distance(point({latitude: a.lat, longitude: a.lon}), point({latitude: b.lat, longitude: b.lon})) 로 구한다.
 - Organization.name은 원문 표기 그대로라 같은 기관이 여러 이름으로 있다(예: '불국사', '대한불교조계종 불국사', '불국사박물관'). 기관 이름은 CONTAINS로 찾는다.
@@ -185,14 +191,13 @@ SCHEMA_NOTES = """
 
 def value_notes() -> str:
     """보충 설명 끝에 붙일 값 목록 — 스키마의 '값 예'는 3개뿐이라 전체 값을 그래프에서 읽어 알려 준다"""
-    des = q("MATCH (d:Designation:MP)<-[:HAS_DESIGNATION]-(h) RETURN d.name AS v, count(h) AS n ORDER BY n DESC")
+    des = q("MATCH (d:Designation:MP)<-[:DESIGNATED_AS]-(h) RETURN d.name AS v, count(h) AS n ORDER BY n DESC")
     eras = q("MATCH (e:Era:MP) RETURN e.name AS v ORDER BY e.order")
     lines = ["- Designation.name 전체: " + ", ".join(f"{r.v}({r.n})" for r in des.itertuples()),
              "- Era.name 전체(시대 순): " + ", ".join(eras["v"])]
-    paths = q("MATCH (t:HeritageType:MP) RETURN t.path AS v")["v"]
-    for lv in (1, 2):
-        pre = sorted({">".join(x.split(">")[:lv]) for x in paths if len(x.split(">")) >= lv})
-        lines.append(f"- 유형 {lv}단까지의 경로 전체(path 앞부분): " + ", ".join(pre))
+    for prop, lv in (("g", 1), ("b", 2), ("m", 3)):
+        vals = q(f"MATCH (h:Heritage:MP) WHERE h.{prop} IS NOT NULL RETURN h.{prop} AS v, count(*) AS n ORDER BY n DESC")
+        lines.append(f"- 유형 {lv}단 h.{prop} 전체: " + ", ".join(f"{r.v}({r.n})" for r in vals.itertuples()))
     return "\n".join(lines)
 
 
@@ -201,9 +206,9 @@ EXAMPLES = [
     ("병자호란에 참여한 인물을 인물별로 나누고, 각 인물과 이어진 유산과 그 관계를 알려줘.",
      """MATCH (p:Person)-[pr:PARTICIPATED_IN]->(e:Event {name: '병자호란'}) MATCH (h:Heritage)-[r]->(p) RETURN p.name AS 인물, pr.role AS 참여역할, h.name AS 유산, type(r) AS 유산과의관계, r.evidence AS 근거 ORDER BY 인물 LIMIT 50"""),
     ("분황사에 속한 유산과 각 유산의 관리기관은?",
-     """MATCH (h:Heritage)-[:PART_OF_SITE]->(s:Site {name: '분황사'}) OPTIONAL MATCH (h)-[:MANAGED_BY]->(o:Organization) RETURN s.name AS 장소, h.name AS 유산, collect(DISTINCT o.name) AS 관리기관 LIMIT 50"""),
+     """MATCH (h:Heritage)-[:LOCATED_IN]->(s:Site {name: '분황사'}) OPTIONAL MATCH (h)-[:MANAGED_BY]->(o:Organization) RETURN s.name AS 장소, h.name AS 유산, collect(DISTINCT o.name) AS 관리기관 LIMIT 50"""),
     ("진흥왕과 이어진 유산을 직접 연결과 장소를 거친 연결로 나눠 알려줘.",
-     """MATCH (p:Person {name: '진흥왕'}) MATCH (h:Heritage) WHERE EXISTS { (h)-->(p) } OR EXISTS { (h)-[:PART_OF_SITE]->(:Site)-[:REIGN_CONTEXT]->(p) } OPTIONAL MATCH (h)-[r]->(p) OPTIONAL MATCH (h)-[:PART_OF_SITE]->(s:Site)-[r2:REIGN_CONTEXT]->(p) RETURN h.name AS 유산, collect(DISTINCT type(r) + coalesce('(' + r.kind + ')', '')) AS 직접관계, collect(DISTINCT r.evidence) AS 직접근거, collect(DISTINCT s.name) AS 경유장소, collect(DISTINCT r2.evidence) AS 장소근거, h.madeYear AS 유산연도, h.eraRaw AS 원문시대 LIMIT 50"""),
+     """MATCH (p:Person {name: '진흥왕'}) MATCH (h:Heritage) WHERE EXISTS { (h)-->(p) } OR EXISTS { (h)-[:LOCATED_IN|REPRESENTS]->(:Site)-[:DURING_REIGN_OF]->(p) } OPTIONAL MATCH (h)-[r]->(p) OPTIONAL MATCH (h)-[:LOCATED_IN|REPRESENTS]->(s:Site)-[r2:DURING_REIGN_OF]->(p) RETURN h.name AS 유산, collect(DISTINCT type(r) + coalesce('(' + r.kind + ')', '')) AS 직접관계, collect(DISTINCT r.evidence) AS 직접근거, collect(DISTINCT s.name) AS 경유장소, collect(DISTINCT r2.evidence) AS 장소근거, h.createdIn AS 유산연도, head([(h)-[o:ORIGINATED_IN]->() | o.source]) AS 원문시대 LIMIT 50"""),
 ]
 
 
