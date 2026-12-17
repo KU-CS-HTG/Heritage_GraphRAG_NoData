@@ -7,7 +7,7 @@
 만드는 것
   노드: Heritage, Designation, Era, Organization   (모두 :MP 라벨 함께)
   관계: DESIGNATED_AS, ORIGINATED_IN, MANAGED_BY, OWNED_BY
-  Heritage 속성: name, aliases, createdIn(원문 시대 칸의 연도), contentId(설명문 원문), lat, lon
+  Heritage 속성: name, aliases, createdIn(원문 시대 칸의 연도), chunkId(이 유산 설명문 청크의 chunk_id 목록, heritage_chunks.json), lat, lon
   ORIGINATED_IN 관계 속성: source(원문 시대 칸 표기 그대로), isEraInferred(연대로 추정했으면 true, 원문에 시대가 있으면 false)
   유형 4단은 노드가 아니라 Heritage 속성 g · b · m · s(원문 gcodeName · bcodeName · mcodeName · scodeName 그대로, 빈칸은 null)로 넣는다.
 설명문에서 뽑는 Site·Person·Event와 나머지 관계는 extract_text.py가 만든다.
@@ -25,6 +25,11 @@ from neo4j import GraphDatabase
 BASE = Path(__file__).parent
 load_dotenv(BASE / ".env")
 heritage = json.loads((BASE / "_data" / "heritage_raw.json").read_text(encoding="utf-8"))
+# 유산 id → 청크 id 목록(순서대로). 설명문이 빈 유산은 청크가 없어 값 없음
+CHUNK_IDS = {}
+for c in sorted(json.loads((BASE / "_data" / "heritage_chunks.json").read_text(encoding="utf-8")),
+                key=lambda c: (c["heritage_id"], c["order"])):
+    CHUNK_IDS.setdefault(c["heritage_id"], []).append(c["chunk_id"])
 
 # ---------------------------------------------------------------------
 # 시대 정규화 — TTL의 Era 6개: 삼국, 신라, 통일신라, 고려, 조선, 근대
@@ -102,7 +107,7 @@ for h in heritage:
         "createdIn": made_year,
         "lat": to_float(h.get("latitude")),
         "lon": to_float(h.get("longitude")),
-        "contentId": h.get("content") or None,
+        "chunkId": CHUNK_IDS.get(h["id"]),
         "designation": h["ccmaName"],
         # 유형 4단 — 원문 칸 그대로(반복 '무덤>무덤'도 고치지 않음), 빈 글자는 null
         **{prop: h.get(col) or None for prop, col in zip("gbms", LEVELS)},
@@ -138,7 +143,7 @@ LOAD = """
 UNWIND $rows AS r
 MERGE (h:Heritage:MP {id: r.id})
 SET h.name = r.name, h.aliases = r.aliases,
-    h.createdIn = r.createdIn, h.lat = r.lat, h.lon = r.lon, h.contentId = r.contentId,
+    h.createdIn = r.createdIn, h.lat = r.lat, h.lon = r.lon, h.chunkId = r.chunkId,
     h.g = r.g, h.b = r.b, h.m = r.m, h.s = r.s
 
 MERGE (d:Designation:MP {name: r.designation})
