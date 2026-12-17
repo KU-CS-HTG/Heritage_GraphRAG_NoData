@@ -4,7 +4,7 @@
 공통 질문 5개와 역량 질문 5개를 GraphRAG로 답해 보는 코드입니다.
 
 - 이 브랜치는 main과 기록을 공유하지 않는 별도 브랜치입니다. **main에 merge하지 마세요.**
-- 원본 데이터와 결과물은 이 저장소에 없습니다. 아래 [준비물](#1-준비물)을 보고 수업 안에서 받으세요.
+- 원본 데이터와 설명문 문장이 든 파일은 이 저장소에 없습니다. 아래 [준비물](#1-준비물)을 보고 수업 안에서 받으세요.
 
 ---
 
@@ -41,12 +41,18 @@ pip install neo4j python-dotenv langchain-openai langchain-core pydantic sentenc
 | 파일 | 어디에 두나 | 비고 |
 |---|---|---|
 | 수업 데이터 `_data/` 폴더 전체 | 프로젝트 폴더 바로 아래 `_data/` | 수업 배포 자료 (원본 · 청크 · 임베딩 · 공통 질문) |
-| `extracted_raw.json` | `결과/` | LLM이 설명문에서 뽑은 원래 결과 |
-| `name_maps.json` | `결과/` | 이름 통일 결과 |
-| `reigns.json` | `결과/` | 왕 재위 연도 |
+| `extracted_raw.json` | `결과/` | LLM이 설명문에서 뽑은 원래 결과. 근거로 설명문 문장이 들어 있어 올리지 않음 |
 
-`결과/`의 세 파일이 있어야 **모두 같은 그래프**가 만들어집니다.
-없으면 `extract_text.py`가 LLM 추출부터 새로 하게 되고, 결과가 조금씩 달라져 수동 보정 표가 맞지 않게 됩니다.
+### 같은 그래프를 만드는 LLM 결과 — `결과/` 폴더
+
+| 파일 | 내용 | 어디서 |
+|---|---|---|
+| `extracted_raw.json` | 설명문에서 뽑은 관계 (근거 문장 포함) | 수업 안에서 받기 |
+| `name_maps.json` | 같은 대상의 이름 묶음 (예: 감은사지 → 감은사) | 이 저장소에 있음 |
+| `reigns.json` | 왕의 재위 연도 | 이 저장소에 있음 |
+
+세 파일이 모두 있어야 **모두 같은 그래프**가 만들어집니다.
+없으면 `extract_text.py`가 LLM을 다시 불러 결과가 조금씩 달라지고, 수동 보정 표가 맞지 않게 됩니다.
 
 폴더 모양:
 
@@ -54,9 +60,9 @@ pip install neo4j python-dotenv langchain-openai langchain-core pydantic sentenc
 프로젝트 폴더/
 ├─ _data/                 ← 수업 데이터
 ├─ 결과/
-│   ├─ extracted_raw.json
-│   ├─ name_maps.json
-│   └─ reigns.json
+│   ├─ extracted_raw.json  ← 수업 안에서 받기
+│   ├─ name_maps.json      (저장소에 있음)
+│   └─ reigns.json         (저장소에 있음)
 ├─ .env                   ← 직접 만들기 (아래 2단계)
 ├─ gyeongju_heritage_schema.ttl
 ├─ load_structured.py
