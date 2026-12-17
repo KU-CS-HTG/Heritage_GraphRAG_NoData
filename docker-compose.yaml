@@ -1,0 +1,27 @@
+# 경주 문화유산 프로젝트 전용 Neo4j — 수업용 db-neo4j(7474/7687)와 따로 쓴다
+#
+#   docker compose up -d      # 켜기 (이 폴더에서)
+#   docker compose stop       # 끄기 (데이터는 볼륨에 남는다)
+#
+#   브라우저: http://localhost:7475   접속 URL: neo4j://localhost:7688
+#   계정: neo4j / .env 의 NEO4J_PASSWORD
+
+name: gyeongju-heritage
+services:
+  neo4j:
+    image: neo4j:2026.06-community
+    container_name: gyeongju-neo4j
+    ports:
+      - "7475:7474"   # 브라우저
+      - "7688:7687"   # Bolt
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
+      NEO4J_PLUGINS: '["apoc"]'
+    volumes:
+      - gyeongju-data:/data
+      - gyeongju-plugins:/plugins
+    restart: unless-stopped
+
+volumes:
+  gyeongju-data:
+  gyeongju-plugins:
