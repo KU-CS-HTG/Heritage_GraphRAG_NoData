@@ -12,70 +12,72 @@ from pathlib import Path
 
 from heritage_load import load_env
 
-# ── 질의 ────────────────────────────────────────────────────
+# ── 질의 ────────────────────────────────────────────────────  (TTL 이름: name · path · lat · lon · body · eraRaw · eraBasis · madeYear)
 Q = {}
 Q["C01"] = """
-MATCH (h:Heritage:MP)-[:HAS_DESIGNATION]->(d:Designation:MP)
-WHERE h.bcode_name IN ['불교조각', '불교회화', '불교공예'] OR (h.bcode_name = '종교신앙' AND h.mcode_name = '불교')
-RETURN d.kind_name AS 종목, count(h) AS 건수 ORDER BY 건수 DESC"""
+MATCH (h:Heritage:MP)-[:OF_TYPE]->(t:HeritageType:MP), (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
+WHERE any(x IN ['유물>불교조각', '유물>불교회화', '유물>불교공예', '유적건조물>종교신앙>불교'] WHERE t.path STARTS WITH x)
+RETURN d.name AS 종목, count(DISTINCT h) AS 건수 ORDER BY 건수 DESC"""
 Q["C02"] = """
-MATCH (h:Heritage:MP)-[:HAS_DESIGNATION]->(:Designation:MP {kind_name: '국보'})
-WHERE EXISTS { MATCH (h)-[:OWNED_BY|MANAGED_BY]->(o:Organization:MP) WHERE o.org_name CONTAINS '불국사' }
+MATCH (h:Heritage:MP)-[:HAS_DESIGNATION]->(:Designation:MP {name: '국보'})
+WHERE EXISTS { MATCH (h)-[:OWNED_BY|MANAGED_BY]->(o:Organization:MP) WHERE o.name CONTAINS '불국사' }
 RETURN h.no AS no, h.name AS 명칭 ORDER BY toInteger(h.no)"""
 Q["C03"] = """
-MATCH (c:Heritage:MP) WHERE c.name CONTAINS '첨성대' AND c.location IS NOT NULL
-MATCH (h:Heritage:MP) WHERE h <> c AND h.location IS NOT NULL AND point.distance(h.location, c.location) <= 500
-RETURN h.no AS no, h.name AS 명칭, round(point.distance(h.location, c.location)) AS 거리m ORDER BY 거리m"""
+MATCH (c:Heritage:MP) WHERE c.name CONTAINS '첨성대' AND c.lat IS NOT NULL
+MATCH (h:Heritage:MP) WHERE h <> c AND h.lat IS NOT NULL
+  AND point.distance(point({latitude: h.lat, longitude: h.lon}), point({latitude: c.lat, longitude: c.lon})) <= 500
+RETURN h.no AS no, h.name AS 명칭, round(point.distance(point({latitude: h.lat, longitude: h.lon}), point({latitude: c.lat, longitude: c.lon}))) AS 거리m ORDER BY 거리m"""
 Q["C04"] = """
-MATCH (h:Heritage:MP)-[:MENTIONS_PERSON]->(:Person:MP {person_name: '김유신'}), (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
-RETURN DISTINCT h.no AS no, h.name AS 명칭, d.kind_name AS 종목 ORDER BY toInteger(h.no)"""
+MATCH (p:Person:MP {name: '김유신'}), (h:Heritage:MP)
+WHERE EXISTS { (h)-[:TOMB_OF|COMMEMORATES|RELIC_OF|RESIDENCE_OF|FOUNDED_BY|COMPLETED_BY|POSTHUMOUS_CONTEXT|REIGN_CONTEXT]->(p) }
+   OR h.body CONTAINS '김유신' OR h.name CONTAINS '김유신'
+MATCH (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
+RETURN DISTINCT h.no AS no, h.name AS 명칭, d.name AS 종목 ORDER BY toInteger(h.no)"""
 Q["C05"] = """
 MATCH (h:Heritage:MP)-[:FROM_ERA]->(e:Era:MP)
 WITH e, count(h) AS n ORDER BY n DESC LIMIT 1
 MATCH (h:Heritage:MP)-[:FROM_ERA]->(e), (h)-[:OF_TYPE]->(t:HeritageType:MP)
-RETURN e.era_name AS 시대, n AS 시대_유산수, t.type_name AS 유형, count(h) AS 건수 ORDER BY 건수 DESC"""
-# ── 우리 역량 질문 Q01~Q05 (새 질문) — 기준값은 baseline_common.json의 "CQ" (heritage_baseline.py가 CSV로 센 값)
+RETURN e.name AS 시대, n AS 시대_유산수, t.name AS 유형, count(h) AS 건수 ORDER BY 건수 DESC"""
+# ── 우리 역량 질문 Q01~Q05 — 기준값은 baseline_common.json의 "CQ" (heritage_baseline.py가 CSV로 센 값)
 Q["CQ1"] = """
 MATCH (p:Person:MP)-[:PARTICIPATED_IN {role: '의병'}]->(e:Event:MP)
-WHERE e.event_name IN ['임진왜란', '정유재란']
-MATCH (h:Heritage:MP)-[r:COMMEMORATES|MENTIONS_PERSON]->(p)
-WHERE type(r) = 'COMMEMORATES' OR r.role IS NOT NULL
+WHERE e.name IN ['임진왜란', '정유재란']
+MATCH (h:Heritage:MP)-[:COMMEMORATES|RELIC_OF|RESIDENCE_OF|FOUNDED_BY]->(p)
 MATCH (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
-RETURN DISTINCT p.person_name AS 인물, h.no AS no, h.name AS 유산, d.kind_name AS 종목 ORDER BY 인물, toInteger(h.no)"""
+RETURN DISTINCT p.name AS 인물, h.no AS no, h.name AS 유산, d.name AS 종목 ORDER BY 인물, toInteger(h.no)"""
 Q["CQ2"] = """
-MATCH (s:Site:MP)<-[:PART_OF_SITE]-(h:Heritage:MP)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
+MATCH (s:Site:MP)<-[:EXCAVATED_FROM]-(h:Heritage:MP)-[:OF_TYPE]->(t:HeritageType:MP),
       (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
-WHERE s.site_name IN ['천마총', '금관총', '미추왕릉 지구']
-RETURN s.site_name AS 출토지, h.no AS no, h.name AS 유물, d.kind_name AS 종목, o.org_name AS 관리기관
+WHERE s.name IN ['천마총', '금관총', '미추왕릉 지구'] AND t.path STARTS WITH '유물'
+RETURN s.name AS 출토지, h.no AS no, h.name AS 유물, d.name AS 종목, o.name AS 관리기관
 ORDER BY 출토지, toInteger(h.no)"""
 Q["CQ3"] = """
-MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {era_name: '통일신라시대'}), (h)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
+MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {name: '통일신라'}), (h)-[:OF_TYPE]->(t:HeritageType:MP),
       (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
-RETURN o.org_name AS 관리기관, d.kind_name AS 종목, count(DISTINCT h) AS 건수 ORDER BY 관리기관, 종목"""
+WHERE t.path STARTS WITH '유물'
+RETURN o.name AS 관리기관, d.name AS 종목, count(DISTINCT h) AS 건수 ORDER BY 관리기관, 종목"""
 Q["CQ3-명칭"] = """
-MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {era_name: '통일신라시대'}), (h)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
+MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {name: '통일신라'}), (h)-[:OF_TYPE]->(t:HeritageType:MP),
       (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
-WHERE o.org_name <> '경주시'
-RETURN h.no AS no, h.name AS 유물, o.org_name AS 관리기관, d.kind_name AS 종목 ORDER BY toInteger(h.no)"""
+WHERE t.path STARTS WITH '유물' AND o.name <> '경주시'
+RETURN h.no AS no, h.name AS 유물, o.name AS 관리기관, d.name AS 종목 ORDER BY toInteger(h.no)"""
 Q["CQ4"] = """
-MATCH (h:Heritage:MP)-[:FOUNDED_BY]->(:Person:MP {person_name: '문무왕'}),
-      (h)-[:COMPLETED_BY]->(:Person:MP {person_name: '신문왕'}),
-      (h)-[:PART_OF_SITE]->(site:Site:MP)
-MATCH (tower:Heritage:MP)-[:PART_OF_SITE]->(site), (tower)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유적건조물'}),
-      (tower)-[:MANAGED_BY]->(tower_org:Organization:MP)
-WHERE tower.name CONTAINS '석탑'
-MATCH (relic:Heritage:MP)-[:PART_OF_SITE]->(site), (relic)-[:OF_TYPE]->(:HeritageType:MP {gcode_name: '유물'}),
-      (relic)-[:MANAGED_BY]->(relic_org:Organization:MP)
-RETURN DISTINCT site.site_name AS 사찰, tower.name AS 석탑, tower_org.org_name AS 석탑관리기관, relic.no AS 유물no, relic.name AS 유물, relic_org.org_name AS 유물관리기관"""
+MATCH (h:Heritage:MP)-[:FOUNDED_BY]->(:Person:MP {name: '문무왕'}),
+      (h)-[:COMPLETED_BY]->(:Person:MP {name: '신문왕'}),
+      (h)-[:REPRESENTS_SITE]->(site:Site:MP)
+MATCH (tower:Heritage:MP)-[:PART_OF_SITE]->(site), (tower)-[:OF_TYPE]->(tt:HeritageType:MP), (tower)-[:MANAGED_BY]->(tower_org:Organization:MP)
+WHERE tower.name CONTAINS '석탑' AND tt.path STARTS WITH '유적건조물'
+MATCH (relic:Heritage:MP)-[:FOUND_IN]->(tower), (relic)-[:MANAGED_BY]->(relic_org:Organization:MP)
+RETURN DISTINCT site.name AS 사찰, tower.name AS 석탑, tower_org.name AS 석탑관리기관, relic.no AS 유물no, relic.name AS 유물, relic_org.name AS 유물관리기관"""
 Q["CQ5"] = """
-MATCH (h:Heritage:MP)-[r:REIGN_CONTEXT]->(:Person:MP {person_name: '선덕여왕'})
+MATCH (h:Heritage:MP)-[r:REIGN_CONTEXT]->(:Person:MP {name: '선덕여왕'})
 WHERE r.kind IN ['건립', '창건']
 OPTIONAL MATCH (h)-[:FROM_ERA]->(e:Era:MP)
-RETURN h.no AS no, h.name AS 유산, r.kind AS kind, r.year AS 연도, e.era_name AS 시대 ORDER BY toInteger(h.no)"""
+RETURN h.no AS no, h.name AS 유산, r.kind AS kind, r.year AS 연도, e.name AS 시대 ORDER BY toInteger(h.no)"""
 Q["CQ5-절"] = """
-MATCH (s:Site:MP)-[r:REIGN_CONTEXT]->(:Person:MP {person_name: '선덕여왕'})
+MATCH (s:Site:MP)-[r:REIGN_CONTEXT]->(:Person:MP {name: '선덕여왕'})
 WHERE r.kind IN ['건립', '창건']
-RETURN s.site_name AS 절, r.kind AS kind, r.year AS 연도 ORDER BY 절"""
+RETURN s.name AS 절, r.kind AS kind, r.year AS 연도 ORDER BY 절"""
 
 
 def main(folder: str) -> None:
