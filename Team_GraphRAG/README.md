@@ -35,7 +35,7 @@ python heritage_verify.py out
 | `MENTIONS_PERSON` | **없음**. 설명문에 이름만 나오는 유산은 전용 관계 또는 `body CONTAINS`로 찾는다(C04) |
 | 새 관계 | `REPRESENTS_SITE`(21) · `EXCAVATED_FROM`(28) · `FOUND_IN`(2) · `RELIC_OF`(1) · `RESIDENCE_OF`(3) |
 | 장소 관계 | 한 (유산, 장소)에 하나만: 이름이 곧 장소면 `REPRESENTS_SITE`, 무덤·지구·월지 출토 유물이면 `EXCAVATED_FROM`, 그 밖은 `PART_OF_SITE`(81). `rule` 속성은 없앰 |
-| 그 밖의 관계 | `COMMEMORATES` 17 · `TOMB_OF` 30 · `FOUNDED_BY` 5 · `COMPLETED_BY` 3 · `REIGN_CONTEXT` 16 · `POSTHUMOUS_CONTEXT` 2 · `PARTICIPATED_IN` 14 · `RELATED_EVENT` 16 |
+| 그 밖의 관계 | `COMMEMORATES` 17 · `TOMB_OF` 30 · `FOUNDED_BY` 5 · `COMPLETED_BY` 3 · `REIGN_CONTEXT` 17(kind 창건 12·건립 2·완성 1·사건 2) · `POSTHUMOUS_CONTEXT` 2 · `PARTICIPATED_IN` 14 · `RELATED_EVENT` 16 |
 
 ## 판단한 것 (팀 확인 필요)
 - **`displayName`**: TTL이 뜻을 정하지 않아 '앞의 `경주 `를 뺀 이름'으로 해석했다. **`aliases`**: 한자 명칭(`ccbaMnm2`).
@@ -44,6 +44,7 @@ python heritage_verify.py out
 - **사람이 확인한 인물-유산 관계(`REL_CONFIRMED`)**: 월암종택→김호·충의당→최진립·재매정→김유신 `RESIDENCE_OF`, 최진립전적및유품→최진립 `RELIC_OF`, 육의당→최계종 `FOUNDED_BY`(TTL에 '별장' 관계가 없어 건립으로 둠). 근거 문장은 설명문에서 가져오고 못 찾으면 전처리가 멈춘다.
 - **`EXCAVATED_FROM`은 지금 28건**(천마총 10·금관총 2·황남대총 6·미추왕릉 지구 8·동궁과 월지 2). 설명문이 "미추왕릉에서 발견"이라고만 쓴 유물(황남동 금제 드리개 등)은 연결하지 않았다(Q02 범위는 A2 투표).
 - **`FOUND_IN`은 2건**(감은사지 서 삼층석탑 사리장엄구→동·서 삼층석탑, 불국사 삼층석탑 사리장엄구→삼층석탑).
+- **`REIGN_CONTEXT`의 `kind`에 `완성`을 추가했다**(TTL의 `gh:kind` 설명도 고침 — 팀 확인 필요). 완성·완공 표현이 재위기 안의 연도와 함께 있을 때만 만들고(현재 황룡사지 645년 1행), 건립 행은 그대로 둔다.
 - **Site 43개**(`SITE_EXTRA` 사전 13곳 포함). 대표/일부 규칙은 `site_role()`.
 
 ## 확인한 것과 못 한 것

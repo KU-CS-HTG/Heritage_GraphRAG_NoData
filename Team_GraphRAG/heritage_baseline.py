@@ -107,15 +107,15 @@ def cq_baseline(f: Path, H: pd.DataFrame, T: pd.DataFrame, O: pd.DataFrame, E: p
     print(f"Q04 {q4}")
     cq["Q04"] = q4
 
-    # Q05 선덕여왕 재위기(REIGN_CONTEXT)에 건립·창건된 유산 — Heritage 출발 줄과 Site 출발 줄
+    # Q05 선덕여왕 재위기(REIGN_CONTEXT)에 건립·창건·완성된 유산 — Heritage 출발 줄과 Site 출발 줄
     rc = rd(f, "reign_context")
-    sd = rc[(rc.person_id == pid["선덕여왕"]) & rc.kind.isin(["건립", "창건"])]
+    sd = rc[(rc.person_id == pid["선덕여왕"]) & rc.kind.isin(["건립", "창건", "완성"])]
     hr = sd[sd.source_label == "Heritage"]
     q5 = sorted(([hh.loc[r.source_id, "no"], hh.loc[r.source_id, "name"], r.kind, "" if pd.isna(r.year) else str(int(float(r.year))),
                   "" if pd.isna(hh.loc[r.source_id, "era"]) else hh.loc[r.source_id, "era"]] for r in hr.itertuples()), key=lambda x: int(x[0]))
     q5_site = sorted([[S[r.source_id], r.kind, "" if pd.isna(r.year) else str(int(float(r.year)))] for r in sd[sd.source_label == "Site"].itertuples()])
     events = int(((rc.person_id == pid["선덕여왕"]) & (rc.kind == "사건")).sum())
-    print(f"Q05 선덕여왕 재위기 건립·창건 유산 {len(q5)}건 · 절(Site) {[x[0] for x in q5_site]} · (참고) 사건 {events}건")
+    print(f"Q05 선덕여왕 재위기 건립·창건·완성 유산 {len({x[0] for x in q5})}건(행 {len(q5)}) · 절(Site) {[x[0] for x in q5_site]} · (참고) 사건 {events}건")
     cq["Q05"] = {"heritages": q5, "sites": q5_site, "events": events}
     return cq
 

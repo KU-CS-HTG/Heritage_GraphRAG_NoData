@@ -316,13 +316,18 @@ def agent_actions(text: str, rx: re.Pattern, person: str) -> dict[str, str]:
 _TEMPLE_SUBJ = re.compile(r"([가-힣]{2,4}사)(?:는|은|가|이)(?![가-힣])")
 
 
+_DONE_V = re.compile(r"완성|완공|준공|낙성|마무리")
+
+
 def reign_contexts(text: str, person: str, rx: re.Pattern) -> list[dict]:
-    """재위기에 일어난 일을 말하는 절 → [{kind, year, evidence, temple}] (유산·kind마다 첫 문장만)"""
+    """재위기에 일어난 일을 말하는 절 → [{kind, year, evidence, temple}] (유산·kind마다 첫 문장만)
+    kind: 창건 · 건립 · 완성 · 사건. '완성'은 완성·완공 낱말이 든 절에 재위기 안의 연도가 직접 적힌 경우(같은 문장에 인물이 나오면 인물 없는 뒤 절도 본다)."""
     out: dict[str, dict] = {}
     for sent in split_sentences(text):
         if not rx.search(sent):
             continue
-        for clause in split_clauses(sent):
+        clauses = split_clauses(sent)
+        for clause in clauses:
             if not rx.search(clause):
                 continue
             flag, year = reign_info(person, clause, sent)
@@ -330,14 +335,23 @@ def reign_contexts(text: str, person: str, rx: re.Pattern) -> list[dict]:
                 continue
             if re.search(r"창건", clause) or (re.search(r"세웠|세운|세워|발원", clause) and _TEMPLE_SUBJ.search(plain(sent))):
                 kind = "창건"
-            elif re.search(r"건립|지었|짓게|쌓았|쌓은|조성|완성|완공|세웠|세운|세워", clause):
+            elif re.search(r"건립|지었|짓게|쌓았|쌓은|조성|세웠|세운|세워", clause):
                 kind = "건립"
+            elif _DONE_V.search(clause) and not NEGATED.search(clause[_DONE_V.search(clause).end():_DONE_V.search(clause).end() + 12]):
+                kind = "완성"
             elif ROLE_RULES[3][1].search(clause):          # '사건' 낱말(반란·침입·전투 …)
                 kind = "사건"
             else:
                 continue
             m = _TEMPLE_SUBJ.search(plain(sent))
             out.setdefault(kind, {"kind": kind, "year": year, "evidence": sent[:200], "temple": m.group(1) if m else None})
+        for clause in clauses:                              # 인물이 없는 뒤 절의 완성 표현 — 재위기 안의 연도가 그 절에 직접 있을 때만
+            mm = _DONE_V.search(clause)
+            if rx.search(clause) or not mm or NEGATED.search(clause[mm.end():mm.end() + 12]):
+                continue
+            flag, year = reign_info(person, clause, clause)
+            if flag is True and year is not None:
+                out.setdefault("완성", {"kind": "완성", "year": year, "evidence": sent[:200], "temple": None})
     return list(out.values())
 
 

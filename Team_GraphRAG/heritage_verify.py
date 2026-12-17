@@ -71,12 +71,12 @@ MATCH (relic:Heritage:MP)-[:FOUND_IN]->(tower), (relic)-[:MANAGED_BY]->(relic_or
 RETURN DISTINCT site.name AS 사찰, tower.name AS 석탑, tower_org.name AS 석탑관리기관, relic.no AS 유물no, relic.name AS 유물, relic_org.name AS 유물관리기관"""
 Q["CQ5"] = """
 MATCH (h:Heritage:MP)-[r:REIGN_CONTEXT]->(:Person:MP {name: '선덕여왕'})
-WHERE r.kind IN ['건립', '창건']
+WHERE r.kind IN ['건립', '창건', '완성']
 OPTIONAL MATCH (h)-[:FROM_ERA]->(e:Era:MP)
 RETURN h.no AS no, h.name AS 유산, r.kind AS kind, r.year AS 연도, e.name AS 시대 ORDER BY toInteger(h.no)"""
 Q["CQ5-절"] = """
 MATCH (s:Site:MP)-[r:REIGN_CONTEXT]->(:Person:MP {name: '선덕여왕'})
-WHERE r.kind IN ['건립', '창건']
+WHERE r.kind IN ['건립', '창건', '완성']
 RETURN s.name AS 절, r.kind AS kind, r.year AS 연도 ORDER BY 절"""
 
 
@@ -147,7 +147,7 @@ def main(folder: str) -> None:
         elif key == "CQ5":
             exp = {str(x[0]) for x in cqb.get("Q05", {}).get("heritages", [])}
             got = {str(r["no"]) for r in rows}
-            check(key, got == exp if exp else None, f"재위기 건립·창건 유산 {len(got)}건 (기준 {len(exp)}건): " + ", ".join(f"{r['no']} {r['유산']}({r['kind']}{'·' + str(r['연도']) if r['연도'] else ''})" for r in rows))
+            check(key, got == exp if exp else None, f"재위기 건립·창건·완성 유산 {len(got)}건 (기준 {len(exp)}건): " + ", ".join(f"{r['no']} {r['유산']}({r['kind']}{'·' + str(r['연도']) if r['연도'] else ''})" for r in rows))
         elif key == "CQ5-절":
             exp = {x[0] for x in cqb.get("Q05", {}).get("sites", [])}
             got = {r["절"] for r in rows}

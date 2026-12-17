@@ -285,7 +285,7 @@ gh:REIGN_CONTEXT
     rdfs:domain [ a owl:Class ; owl:unionOf ( gh:Heritage gh:Site ) ] ;
     rdfs:range gh:Person ;
     rdfs:label "재위기의 것이다"@ko ;
-    rdfs:comment "유산 또는 장소가 그 왕의 재위기에 건립·창건되었거나 사건이 있었음을 잇는다. 출발에 Site를 허용한다(예: 기림사(643), 분황사(634) → 선덕여왕). 창건한 사람이 아니라 창건 시기의 왕이므로 FOUNDED_BY와 구분한다. 관계 속성: kind, year, evidence."@ko .
+    rdfs:comment "유산 또는 장소가 그 왕의 재위기에 건립·창건·완성되었거나 사건이 있었음을 잇는다. 출발에 Site를 허용한다(예: 기림사(643), 분황사(634) → 선덕여왕). 창건한 사람이 아니라 창건 시기의 왕이므로 FOUNDED_BY와 구분한다. 관계 속성: kind, year, evidence."@ko .
 
 gh:POSTHUMOUS_CONTEXT
     a owl:ObjectProperty ;
@@ -341,7 +341,7 @@ gh:kind
     a rdf:Property ;
     rdfs:range xsd:string ;
     rdfs:label "연결 유형"@ko ;
-    rdfs:comment "REIGN_CONTEXT에서 값은 '건립', '사건', '창건' 중 하나. 쓰는 관계: REIGN_CONTEXT, POSTHUMOUS_CONTEXT."@ko .
+    rdfs:comment "REIGN_CONTEXT에서 값은 '건립', '완성', '사건', '창건' 중 하나('완성'은 완성·완공 연도가 재위기 안에 있을 때). 쓰는 관계: REIGN_CONTEXT, POSTHUMOUS_CONTEXT."@ko .
 
 gh:year
     a rdf:Property ;
