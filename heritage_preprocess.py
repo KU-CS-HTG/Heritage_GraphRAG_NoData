@@ -359,6 +359,41 @@ DISTRICT = re.compile(r"([가-힣]{2,}왕릉)\s*지구")
 SITE_PARENT = {"황남대총": "미추왕릉 지구"}
 
 
+# 이름만으로는 만들어지지 않는 장소(서원·향교·암자·왕릉·마을·절터·연못) — 유산 이름에 아래 낱말이 들어 있으면 그 장소에 넣는다.
+# 기준: 대표 유산(이름이 곧 그 장소)과 딸린 유산이 함께 있거나, 설명문이 유물의 출토지로 부르는 곳. 넓은 지역(남산·낭산·대릉원)·지명(○○동)·문중은 장소로 만들지 않는다.
+SITE_EXTRA = {
+    "경주향교": r"향교",
+    "옥산서원": r"옥산서원",
+    "독락당": r"독락당",
+    "숭덕전": r"숭덕전",
+    "석굴암": r"석굴암",
+    "백운암": r"백운암",
+    "장항리 사지": r"장항리",
+    "천군동 사지": r"천군동",
+    "무열왕릉": r"무열왕릉",            # '태종무열왕릉비'도 이 능에 딸린 비
+    "원성왕릉": r"원성왕릉",
+    "성덕왕릉": r"성덕왕릉",
+    "동궁과 월지": r"월지|안압지",       # 안압지 출토 유물의 출토지
+    "양동마을": r"양동(?:마을|\s|의)",
+}
+SITE_EXTRA_RX = {k: re.compile(v) for k, v in SITE_EXTRA.items()}
+
+
+def canon(s: str) -> str:
+    """이름 맞대기용 — 앞의 '경주'와 공백을 지운다('경주 분황사지' → '분황사지', '경주향교' → '향교')."""
+    return re.sub(r"^경주", "", re.sub(r"\s+", "", s))
+
+
+def site_role(heritage_name: str, site_name: str) -> str:
+    """유산이 그 장소를 '대표'하는가, 장소의 '일부'인가. 이름이 장소 이름(또는 '○○ 지구'에서 '지구'를 뗀 이름, 절터면 '○○사지')과 같으면 대표.
+    종목(사적 등)은 보지 않는다 — 경주향교(시도유형문화유산)·독락당(보물)·양동마을(국가민속)도 대표 유산이기 때문이다."""
+    n, s = canon(heritage_name), canon(site_name)
+    cands = {s, s + "지"}
+    if site_name.endswith(" 지구"):
+        cands.add(canon(site_name[: -len(" 지구")]))
+    return "대표" if n in cands else "일부"
+
+
 def sites_from_district(text: str) -> list[str]:
     return list(dict.fromkeys(m.group(1) + " 지구" for m in DISTRICT.finditer(text)))
 
@@ -485,12 +520,13 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
         found = [(k, "이름") for k, _ in sites_from_name(name)] or [(k, "본문 출토") for k in sites_from_text(text)]
         found += [(k, "본문 지구") for k in sites_from_district(text)]
         found += [(SITE_PARENT[k], "상위 유적") for k, _ in list(found) if k in SITE_PARENT]
+        found += [(k, "사전") for k, rx in SITE_EXTRA_RX.items() if rx.search(name)]
         site_rule: dict[str, str] = {}
         for k, r in found:
             site_rule.setdefault(k, r)                       # 같은 유적이 두 규칙에 걸리면 먼저 걸린 규칙을 남긴다
         for site_name, rule in site_rule.items():
             sites.setdefault(site_name, {"site_id": f"S{len(sites) + 1:03d}", "site_name": site_name})
-            h_site.append({"heritage_id": hid, "site_id": sites[site_name]["site_id"], "rule": rule})
+            h_site.append({"heritage_id": hid, "site_id": sites[site_name]["site_id"], "rule": rule, "site_role": site_role(name, site_name)})
         own_sites = [k for k, r in site_rule.items() if r == "이름"]          # 이름에 든 유적(절이면 그 절)
 
         # 인물 — MENTIONS_PERSON {role, role_est, evidence} + 특수 관계
@@ -530,6 +566,13 @@ def main(src: str, out_dir: str, infer_era: bool = True) -> None:
             for e in REIGN_EVENTS:
                 if EVENT_RX[e].search(ctx["evidence"]) and not any(r["heritage_id"] == hid and r["event_id"] == EVENT_ID[e] for r in h_event):
                     h_event.append({"heritage_id": hid, "event_id": EVENT_ID[e], "evidence": ctx["evidence"]})
+
+    # '○○ 지구' 장소 — 이름이 '지구'를 뗀 이름과 같은 유산(경주 미추왕릉 → 미추왕릉 지구)은 그 지구의 대표 유산이다(본문이 지구를 적지 않아도 잇는다)
+    for site_name, sv in list(sites.items()):
+        if site_name.endswith(" 지구"):
+            for h in heritages:
+                if site_role(h["name"], site_name) == "대표" and not any(r["heritage_id"] == h["heritage_id"] and r["site_id"] == sv["site_id"] for r in h_site):
+                    h_site.append({"heritage_id": h["heritage_id"], "site_id": sv["site_id"], "rule": "이름(지구)", "site_role": "대표"})
 
     # 재위기 연결 정리: 절이 창건된 경우(kind '창건')는 유산 줄(Heritage → Person)에 더해, 그 절(Site) → Person도 한 줄 만든다
     hid_name = {h["heritage_id"]: h["name"] for h in heritages}

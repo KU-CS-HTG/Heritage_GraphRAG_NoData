@@ -90,9 +90,9 @@ python heritage_preprocess.py _data/heritage_raw.json out --no-infer-era   # 연
 | `types` | 유형 (대분류+유형명 기준) | 82 |
 | `organizations` | 소유·관리기관 | 64 |
 | `eras` | 시대 | 6 |
-| `sites` | 사찰·고분·지구 등 장소(사지/사/총, 본문의 "○○왕릉 지구") | 30 |
+| `sites` | 사찰·고분·지구·서원·향교·암자·왕릉·마을 등 장소(이름 패턴 + 사전 `SITE_EXTRA`) | 43 |
 | `persons` / `events` | 인물 / 사건 (사전 기반) | 72 / 5 |
-| `heritage_site` | 유산 ↔ 장소(이름·본문 출토·본문 지구·상위 유적) | 85 |
+| `heritage_site` | 유산 ↔ 장소(이름·사전·본문 출토·본문 지구·상위 유적). `site_role`=대표(유산 이름이 곧 그 장소 21건)/일부 | 130 |
 | `heritage_owner` | 유산 ↔ 소유자(관리기관과 같은 Organization 노드) | 확인 필요(전처리 재실행 후 기록) |
 | `heritage_person` | 유산 ↔ 인물 언급 (`role`=근거로 확정 3건, `role_est`=규칙 추정 세부 역할, `evidence`) | 306 |
 | `heritage_commemorates` | 유산 → 인물, 제향·추모·사당 등으로 기리는 대상 | 17 |

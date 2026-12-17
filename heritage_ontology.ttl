@@ -75,4 +75,4 @@ kg:eventName    a owl:DatatypeProperty ; rdfs:label "사건 이름" ; rdfs:domai
 #   POSTHUMOUS_CONTEXT   {kind, evidence}               예) 사천왕사지·낭산 일원 → 선덕여왕(유언)
 #   PARTICIPATED_IN      {role, area, evidence, source_id}  role=의병/순절·전사/참전·공훈, area=설명문에 적힌 활동지, source_id=근거 유산 id
 #   RELATED_EVENT        {evidence}
-#   PART_OF_SITE         {rule}                          유적을 정한 규칙(이름/본문 출토/본문 지구/상위 유적)
+#   PART_OF_SITE         {rule}                          유적을 정한 규칙(이름/사전/본문 출토/본문 지구/상위 유적/이름(지구)). CSV의 site_role(대표/일부)은 TTL 팀안의 REPRESENTS_SITE/PART_OF_SITE 구분용으로 적재하지 않는다
