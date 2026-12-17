@@ -12,11 +12,11 @@ from pathlib import Path
 
 from heritage_load import load_env
 
-# ── 질의 ────────────────────────────────────────────────────  (TTL 이름: name · path · lat · lon · body · eraRaw · eraBasis · madeYear)
+# ── 질의 ────────────────────────────────────────────────────  (TTL 이름: name · g · b · m · s · lat · lon · body · eraRaw · eraBasis · madeYear)
 Q = {}
 Q["C01"] = """
-MATCH (h:Heritage:MP)-[:OF_TYPE]->(t:HeritageType:MP), (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
-WHERE any(x IN ['유물>불교조각', '유물>불교회화', '유물>불교공예', '유적건조물>종교신앙>불교'] WHERE t.path STARTS WITH x)
+MATCH (h:Heritage:MP)-[:HAS_DESIGNATION]->(d:Designation:MP)
+WHERE h.m = '불교' OR h.b IN ['불교조각', '불교회화', '불교공예']
 RETURN d.name AS 종목, count(DISTINCT h) AS 건수 ORDER BY 건수 DESC"""
 Q["C02"] = """
 MATCH (h:Heritage:MP)-[:HAS_DESIGNATION]->(:Designation:MP {name: '국보'})
@@ -36,8 +36,8 @@ RETURN DISTINCT h.no AS no, h.name AS 명칭, d.name AS 종목 ORDER BY toIntege
 Q["C05"] = """
 MATCH (h:Heritage:MP)-[:FROM_ERA]->(e:Era:MP)
 WITH e, count(h) AS n ORDER BY n DESC LIMIT 1
-MATCH (h:Heritage:MP)-[:FROM_ERA]->(e), (h)-[:OF_TYPE]->(t:HeritageType:MP)
-RETURN e.name AS 시대, n AS 시대_유산수, t.name AS 유형, count(h) AS 건수 ORDER BY 건수 DESC"""
+MATCH (h:Heritage:MP)-[:FROM_ERA]->(e)
+RETURN e.name AS 시대, n AS 시대_유산수, h.g AS 유형, count(h) AS 건수 ORDER BY 건수 DESC"""
 # ── 우리 역량 질문 Q01~Q05 — 기준값은 baseline_common.json의 "CQ" (heritage_baseline.py가 CSV로 센 값)
 Q["CQ1"] = """
 MATCH (p:Person:MP)-[:PARTICIPATED_IN {role: '의병'}]->(e:Event:MP)
@@ -46,27 +46,27 @@ MATCH (h:Heritage:MP)-[:COMMEMORATES|RELIC_OF|RESIDENCE_OF|FOUNDED_BY]->(p)
 MATCH (h)-[:HAS_DESIGNATION]->(d:Designation:MP)
 RETURN DISTINCT p.name AS 인물, h.no AS no, h.name AS 유산, d.name AS 종목 ORDER BY 인물, toInteger(h.no)"""
 Q["CQ2"] = """
-MATCH (s:Site:MP)<-[:EXCAVATED_FROM]-(h:Heritage:MP)-[:OF_TYPE]->(t:HeritageType:MP),
+MATCH (s:Site:MP)<-[:EXCAVATED_FROM]-(h:Heritage:MP),
       (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
-WHERE s.name IN ['천마총', '금관총', '미추왕릉 지구'] AND t.path STARTS WITH '유물'
+WHERE s.name IN ['천마총', '금관총', '미추왕릉 지구'] AND h.g = '유물'
 RETURN s.name AS 출토지, h.no AS no, h.name AS 유물, d.name AS 종목, o.name AS 관리기관
 ORDER BY 출토지, toInteger(h.no)"""
 Q["CQ3"] = """
-MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {name: '통일신라'}), (h)-[:OF_TYPE]->(t:HeritageType:MP),
+MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {name: '통일신라'}),
       (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
-WHERE t.path STARTS WITH '유물'
+WHERE h.g = '유물'
 RETURN o.name AS 관리기관, d.name AS 종목, count(DISTINCT h) AS 건수 ORDER BY 관리기관, 종목"""
 Q["CQ3-명칭"] = """
-MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {name: '통일신라'}), (h)-[:OF_TYPE]->(t:HeritageType:MP),
+MATCH (h:Heritage:MP)-[:FROM_ERA]->(:Era:MP {name: '통일신라'}),
       (h)-[:HAS_DESIGNATION]->(d:Designation:MP), (h)-[:MANAGED_BY]->(o:Organization:MP)
-WHERE t.path STARTS WITH '유물' AND o.name <> '경주시'
+WHERE h.g = '유물' AND o.name <> '경주시'
 RETURN h.no AS no, h.name AS 유물, o.name AS 관리기관, d.name AS 종목 ORDER BY toInteger(h.no)"""
 Q["CQ4"] = """
 MATCH (h:Heritage:MP)-[:FOUNDED_BY]->(:Person:MP {name: '문무왕'}),
       (h)-[:COMPLETED_BY]->(:Person:MP {name: '신문왕'}),
       (h)-[:REPRESENTS_SITE]->(site:Site:MP)
-MATCH (tower:Heritage:MP)-[:PART_OF_SITE]->(site), (tower)-[:OF_TYPE]->(tt:HeritageType:MP), (tower)-[:MANAGED_BY]->(tower_org:Organization:MP)
-WHERE tower.name CONTAINS '석탑' AND tt.path STARTS WITH '유적건조물'
+MATCH (tower:Heritage:MP)-[:PART_OF_SITE]->(site), (tower)-[:MANAGED_BY]->(tower_org:Organization:MP)
+WHERE tower.name CONTAINS '석탑' AND tower.g = '유적건조물'
 MATCH (relic:Heritage:MP)-[:FOUND_IN]->(tower), (relic)-[:MANAGED_BY]->(relic_org:Organization:MP)
 RETURN DISTINCT site.name AS 사찰, tower.name AS 석탑, tower_org.name AS 석탑관리기관, relic.no AS 유물no, relic.name AS 유물, relic_org.name AS 유물관리기관"""
 Q["CQ5"] = """
@@ -117,7 +117,7 @@ def main(folder: str) -> None:
             got, exp = {str(r["no"]) for r in rows}, {str(x[0]) for x in base.get(key, {}).get("heritages", [])}
             check(key, got == exp if exp else None, f"{len(got)}건 (기준 {len(exp)}건)" + ("" if got == exp or not exp else f" · 차이 질의에만 {sorted(got - exp)} 기준에만 {sorted(exp - got)}"))
         elif key == "C05":
-            ref = base.get("C05", {}).get("연대 추정 포함(현재 그래프)", {})
+            ref = base.get("C05", {}).get("연도 환산 포함(현재 그래프)", {})
             era = rows[0]["시대"] if rows else None
             got = {r["유형"]: r["건수"] for r in rows}
             check(key, (era == ref.get("top_era") and got == ref.get("types")) if ref else None,
@@ -152,6 +152,33 @@ def main(folder: str) -> None:
             exp = {x[0] for x in cqb.get("Q05", {}).get("sites", [])}
             got = {r["절"] for r in rows}
             check(key, got == exp if exp else None, f"재위기에 창건된 절(Site) {sorted(got)} (기준 {sorted(exp)})")
+
+    # ── 적재 후 확인 — 통합 스키마 작업 지침 5장(유형 g·b·m·s · 장소 규칙). 기준 숫자는 우리 그래프 값이다(대표 관계 22건)
+    print("\n── 적재 후 확인 (g·b·m·s · 장소 규칙)")
+    one = lambda cy: driver.execute_query(cy)[0][0]["n"]
+    names = lambda cy: sorted(r["n"] for r in driver.execute_query(cy)[0])
+    REL3 = "['REPRESENTS_SITE','PART_OF_SITE','EXCAVATED_FROM']"
+    post = [
+        ("무덤 b='무덤' 44", "MATCH (h:Heritage:MP) WHERE h.b = '무덤' RETURN count(h) AS n", one, 44),
+        ("왕릉 m='왕실무덤' 31", "MATCH (h:Heritage:MP) WHERE h.m = '왕실무덤' RETURN count(h) AS n", one, 31),
+        ("일반 무덤 13", "MATCH (h:Heritage:MP) WHERE h.b = '무덤' AND h.m <> '왕실무덤' RETURN count(h) AS n", one, 13),
+        ("빈 문자열 h.s='' 0", "MATCH (h:Heritage:MP) WHERE h.s = '' OR h.g = '' OR h.b = '' OR h.m = '' RETURN count(h) AS n", one, 0),
+        ("탑·불상을 한 변수에 걸면 0", "MATCH (h:Heritage:MP) WHERE h.s = '탑' AND h.s = '불상' RETURN count(h) AS n", one, 0),
+        ("같은 유산·같은 장소에 관계 두 종류 0", f"MATCH (h:Heritage:MP)-[r]->(x:Site:MP) WHERE type(r) IN {REL3} WITH h, x, collect(type(r)) AS ts WHERE size(ts) > 1 RETURN count(*) AS n", one, 0),
+        ("FOUND_IN 유물이 장소에도 소속 0", f"MATCH (r:Heritage:MP)-[:FOUND_IN]->(:Heritage:MP) MATCH (r)-[x]->(:Site:MP) WHERE type(x) IN {REL3} RETURN count(*) AS n", one, 0),
+        ("양동마을·동궁과 월지 노드 각각 하나", "MATCH (s:Site:MP) WHERE s.name IN ['양동마을','동궁과 월지'] RETURN count(s) AS n", one, 2),
+        ("월성·반월성·안압지 Site 중복 없음(0 또는 1)", "MATCH (s:Site:MP) WHERE s.name IN ['월성','반월성','안압지','월지'] RETURN count(s) AS n", lambda cy: one(cy) <= 1, True),
+        ("REPRESENTS_SITE 22", "MATCH (:Heritage:MP)-[r:REPRESENTS_SITE]->(:Site:MP) RETURN count(r) AS n", one, 22),
+        ("basis 없는 PART_OF_SITE 0", "MATCH (:Heritage:MP)-[r:PART_OF_SITE]->(:Site:MP) WHERE r.basis IS NULL RETURN count(r) AS n", one, 0),
+        ("탑과 불상이 함께 있는 절", f"""MATCH (s:Site:MP)<-[:PART_OF_SITE|REPRESENTS_SITE]-(t:Heritage:MP {{s: '탑'}}), (s)<-[:PART_OF_SITE|REPRESENTS_SITE]-(b:Heritage:MP)
+WHERE b.b = '불교조각' AND coalesce(b.s, '') IN ['불상', '보살상', ''] RETURN DISTINCT s.name AS n""", names, ['감산사', '기림사', '분황사', '불국사']),
+    ]
+    for label, cy, fn, want in post:
+        try:
+            got = fn(cy)
+            check(f"확인:{label}", got == want, f"결과 {got} (기대 {want})")
+        except Exception as e:
+            check(f"확인:{label}", False, f"질의 실패: {str(e).splitlines()[0][:200]}")
 
     # ── 5단계: Text2Cypher 예문과 그래프 확장 질의가 실제로 도는지 (heritage_graphrag_config.py)
     print("\n── 5단계 확인 — 예문 Cypher와 그래프 확장")

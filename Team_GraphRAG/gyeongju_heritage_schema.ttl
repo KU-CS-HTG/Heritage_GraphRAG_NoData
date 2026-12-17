@@ -1,7 +1,7 @@
 # =====================================================================
 # 경주 문화유산 GraphRAG 미니프로젝트 - 수정안 그래프 스키마 온톨로지
-# - 범위: 스키마(TBox)만. 클래스 8개(+MP), 관계 19종, 노드 속성, 관계 속성
-# - 관계 정리: ORIGINALLY_AT · MOVED_TO · DAMAGED_DURING · SUB_TYPE_OF · MENTIONS_PERSON을 빼고 RELIC_OF · RESIDENCE_OF를 더했다
+# - 범위: 스키마(TBox)만. 클래스 7개(+MP), 관계 18종 — 유형은 노드가 아니라 Heritage 속성 g·b·m·s, 노드 속성, 관계 속성
+# - 관계 정리: ORIGINALLY_AT · MOVED_TO · DAMAGED_DURING · SUB_TYPE_OF · OF_TYPE · MENTIONS_PERSON을 빼고 RELIC_OF · RESIDENCE_OF를 더했다
 # - 이름: Neo4j 라벨·관계·속성 이름을 IRI에 그대로 사용
 # - 관계 속성: RDF-star로 쓰는 속성. 데이터에서는 아래처럼 쓴다
 #     << gh:h_x gh:REIGN_CONTEXT gh:p_y >> gh:kind "창건" ; gh:year 643 ; gh:evidence "..." .
@@ -16,7 +16,7 @@
 <https://example.org/gyeongju-heritage>
     a owl:Ontology ;
     rdfs:label "경주 문화유산 수정안 그래프 스키마"@ko ;
-    rdfs:comment "B 현민안 그래프(관계 21종)에 수정안을 반영한 스키마. 라벨 8개, 관계 19종(새 관계 POSTHUMOUS_CONTEXT · RELIC_OF · RESIDENCE_OF 포함)."@ko .
+    rdfs:comment "B 현민안 그래프(관계 21종)에 수정안을 반영한 스키마. 라벨 7개, 관계 18종(새 관계 POSTHUMOUS_CONTEXT · RELIC_OF · RESIDENCE_OF 포함)."@ko .
 
 # =====================================================================
 # 1. 클래스
@@ -38,12 +38,6 @@ gh:Designation
     rdfs:subClassOf gh:MP ;
     rdfs:label "지정 종목"@ko ;
     rdfs:comment "국보, 보물, 사적 등 지정 종목."@ko .
-
-gh:HeritageType
-    a owl:Class ;
-    rdfs:subClassOf gh:MP ;
-    rdfs:label "유형"@ko ;
-    rdfs:comment "유형 분류 4단계(1단 gcodeName, 2단 bcodeName, 3단 mcodeName, 4단 scodeName). '유물'은 1단(level 1)이다. 상위 유형 노드와 SUB_TYPE_OF는 두지 않는다 — 유산이 실제로 붙은 유형만 노드로 두고, 상위 분류는 path 문자열(예: '유물>불교조각>석조>불상')로 거른다."@ko .
 
 gh:Era
     a owl:Class ;
@@ -108,6 +102,34 @@ gh:aliases
     rdfs:label "다른 이름"@ko ;
     rdfs:comment "값이 여러 개일 수 있다."@ko .
 
+gh:g
+    a owl:DatatypeProperty ;
+    rdfs:domain gh:Heritage ;
+    rdfs:range xsd:string ;
+    rdfs:label "유형 1단"@ko ;
+    rdfs:comment "원문 gcodeName. 값: 유적건조물, 유물, 기록유산, 자연유산, 등록문화유산. 비면 null."@ko .
+
+gh:b
+    a owl:DatatypeProperty ;
+    rdfs:domain gh:Heritage ;
+    rdfs:range xsd:string ;
+    rdfs:label "유형 2단"@ko ;
+    rdfs:comment "원문 bcodeName. 예: 불교조각, 무덤, 종교신앙. 비면 null. 같은 이름이 여러 단계에 있다(예: '무덤'은 b와 m)."@ko .
+
+gh:m
+    a owl:DatatypeProperty ;
+    rdfs:domain gh:Heritage ;
+    rdfs:range xsd:string ;
+    rdfs:label "유형 3단"@ko ;
+    rdfs:comment "원문 mcodeName. 예: 불교, 왕실무덤, 석조. 비면 null. '불교 관련'은 m='불교' 또는 b IN ['불교조각','불교회화','불교공예']."@ko .
+
+gh:s
+    a owl:DatatypeProperty ;
+    rdfs:domain gh:Heritage ;
+    rdfs:range xsd:string ;
+    rdfs:label "유형 4단"@ko ;
+    rdfs:comment "원문 scodeName. 예: 탑, 불상, 보살상. 비면 null — '아님' 조건은 coalesce(h.s,'') <> '불상'으로 쓴다. 이름에 '탑'이 있다고 탑은 아니다(h.s='탑')."@ko .
+
 gh:eraRaw
     a owl:DatatypeProperty ;
     rdfs:domain gh:Heritage ;
@@ -120,7 +142,7 @@ gh:eraBasis
     rdfs:domain gh:Heritage ;
     rdfs:range xsd:string ;
     rdfs:label "시대 근거"@ko ;
-    rdfs:comment "시대를 원문에서 얻었는지 연대로 추정했는지 표시한다. 값: '원문' 또는 '연대 추정'."@ko .
+    rdfs:comment "시대를 어디서 얻었는지 표시한다. 값: '원문'(시대 칸에 시대명이 있다) · '연도 환산'(시대 칸에 연도·세기만 있어 계산했다; 조성·제작·건립·인출 연도만 쓰고 보수·중수는 쓰지 않는다) · '본문 기재'(시대 칸은 비었고 설명문이 시대를 밝힌다; 사람이 확인한 뒤에만 — 현재 0건) · null(알 수 없음). '알 수 있는 것만'이면 eraBasis로 거른다."@ko .
 
 gh:madeYear
     a owl:DatatypeProperty ;
@@ -149,13 +171,6 @@ gh:body
     rdfs:range xsd:string ;
     rdfs:label "본문"@ko .
 
-# ---- HeritageType ----
-gh:path
-    a owl:DatatypeProperty ;
-    rdfs:domain gh:HeritageType ;
-    rdfs:range xsd:string ;
-    rdfs:label "분류 경로"@ko .
-
 # ---- Person ----
 gh:reignStart
     a owl:DatatypeProperty ;
@@ -175,25 +190,19 @@ gh:reignEnd
 # 3. 관계 (방향은 Neo4j에 저장하는 방향)
 # =====================================================================
 
-# ---- 지정 · 유형 · 시대 ----
+# ---- 지정 · 시대 ---- (유형은 관계가 아니라 Heritage.g·b·m·s 속성)
 gh:HAS_DESIGNATION
     a owl:ObjectProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Designation ;
     rdfs:label "지정 종목이다"@ko .
 
-gh:OF_TYPE
-    a owl:ObjectProperty ;
-    rdfs:domain gh:Heritage ;
-    rdfs:range gh:HeritageType ;
-    rdfs:label "유형이다"@ko .
-
 gh:FROM_ERA
     a owl:ObjectProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Era ;
     rdfs:label "시대에 속한다"@ko ;
-    rdfs:comment "원문에 시대가 없고 연대만 있는 유산도 잇고, 이때 Heritage.eraBasis를 '연대 추정'으로 둔다(예: 안압지 출토 금동판 불상 일괄, '7세기 말')."@ko .
+    rdfs:comment "원문에 시대가 없고 연대만 있는 유산도 잇고, 이때 Heritage.eraBasis를 '연도 환산'으로 둔다(예: 안압지 출토 금동판 불상 일괄, '7세기 말')."@ko .
 
 # ---- 기관 ----
 gh:MANAGED_BY
@@ -214,14 +223,14 @@ gh:REPRESENTS_SITE
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Site ;
     rdfs:label "장소를 대표한다"@ko ;
-    rdfs:comment "예: 경주 미추왕릉 → 미추왕릉 지구."@ko .
+    rdfs:comment "그 유산이 곧 그 장소다. 이름('경주'·띄어쓰기를 지운 값)이 장소, 장소+'지', 장소+'일원' 또는 별칭과 같을 때(예: 경주 불국사 → 불국사, 경주 동궁과 월지 → 동궁과 월지, 경주 미추왕릉 → 미추왕릉 지구). 장소 규칙은 ①대표 → ②유산 안에서 나온 유물(FOUND_IN) → ③출토지 유물(EXCAVATED_FROM) → ④소속(PART_OF_SITE) → ⑤설명문 순서로, 처음 걸린 하나만 적용한다."@ko .
 
 gh:PART_OF_SITE
     a owl:ObjectProperty ;
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Site ;
     rdfs:label "장소에 속한다"@ko ;
-    rdfs:comment "예: 기림사 유산, 분황사 당간지주 → 각 사찰."@ko .
+    rdfs:comment "그 장소 안에 있거나 그 출신이다(예: 기림사삼층석탑, 분황사 당간지주 → 각 사찰). 관계 속성: basis."@ko .
 
 gh:EXCAVATED_FROM
     a owl:ObjectProperty ;
@@ -235,7 +244,7 @@ gh:FOUND_IN
     rdfs:domain gh:Heritage ;
     rdfs:range gh:Heritage ;
     rdfs:label "안에서 발견되었다"@ko ;
-    rdfs:comment "유물에서 그 유물이 발견된 유산(석탑)으로 잇는다(근거 예: '서탑 3층 탑신'). 관계 속성: evidence."@ko .
+    rdfs:comment "유물에서 그 유물이 발견·안치된 유산(석탑 등)으로 잇는다(근거 예: '서탑 3층 탑신', 또는 유물 이름에 그 유산 이름이 들어 있다). 이 관계가 있는 유물에는 장소 관계(소속)를 만들지 않는다. 관계 속성: evidence."@ko .
 
 # ---- 인물 ----
 gh:COMMEMORATES
@@ -318,6 +327,12 @@ gh:evidence
     rdfs:range xsd:string ;
     rdfs:label "근거"@ko ;
     rdfs:comment "근거 구절. 쓰는 관계: EXCAVATED_FROM, FOUND_IN, COMMEMORATES, RELIC_OF, RESIDENCE_OF, FOUNDED_BY, COMPLETED_BY, REIGN_CONTEXT, POSTHUMOUS_CONTEXT, PARTICIPATED_IN, RELATED_EVENT."@ko .
+
+gh:basis
+    a rdf:Property ;
+    rdfs:range xsd:string ;
+    rdfs:label "소속 근거 종류"@ko ;
+    rdfs:comment "값: '명칭'(이름이 장소 이름으로 시작하거나 장소 사전에 있다) · '위치'(설명문이 ○○ 안·경내라고 밝힌다) · '출신'(처음에 ○○에서 나왔다고 밝힌다). 쓰는 관계: PART_OF_SITE."@ko .
 
 gh:findspotRaw
     a rdf:Property ;

@@ -6,11 +6,11 @@
 접속 정보(.env 또는 환경변수):  NEO4J_PASSWORD (필수) · NEO4J_URI(기본 bolt://localhost:7687) · NEO4J_USER(기본 neo4j)
 
 설계 메모
-- 노드 속성 이름은 TTL 그대로다(name · lat · lon · body · eraRaw · eraBasis · madeYear · path · level · reignStart · reignEnd …).
+- 노드 속성 이름은 TTL 그대로다(name · lat · lon · body · eraRaw · eraBasis · madeYear · g · b · m · s · reignStart · reignEnd …).
   TTL에 없는 속성은 Heritage.no(목록 번호) 하나뿐이다 — 사람이 말하는 번호이고 검증·답 표시에 쓴다.
 - Heritage 키는 id(원본 id, 청크·임베딩의 heritage_id와 같은 값) — 벡터 검색에서 그래프로 건너가는 다리.
-  다른 노드의 키는 name이다(HeritageType만 path). CSV의 *_id 열은 전처리 안에서 표끼리 잇는 용도라 그래프에는 넣지 않는다.
-- 관계는 TTL의 19종이다. MENTIONS_PERSON은 TTL에 없다.
+  다른 노드의 키는 name이다. 유형은 노드가 아니라 Heritage 속성 g·b·m·s다(빈칸은 null로 두고, 아님 조건은 coalesce). CSV의 *_id 열은 전처리 안에서 표끼리 잇는 용도라 그래프에는 넣지 않는다.
+- 관계는 TTL의 18종이다(OF_TYPE·SUB_TYPE_OF 없음). MENTIONS_PERSON은 TTL에 없다.
 - REIGN_CONTEXT는 출발이 유산(Heritage)일 수도 장소(Site)일 수도 있다 — 같은 이름의 관계를 출발 라벨별로 나눠 적재한다.
 - MERGE라 몇 번 돌려도 같은 그래프가 된다(관계도 MERGE). 적재가 끝나면 노드·관계 수를 CSV 줄 수와 대조한다.
 """
@@ -23,14 +23,13 @@ import pandas as pd
 # (라벨, CSV 파일, CSV에서 표끼리 잇는 열, 그래프의 키 속성, 노드 속성(CSV 열 이름 = TTL 속성 이름))
 NODES = [
     ("Designation", "kinds", "name", "name", ["name"]),
-    ("HeritageType", "types", "type_id", "path", ["name", "path"]),
     ("Organization", "organizations", "org_id", "name", ["name"]),
     ("Era", "eras", "era_id", "name", ["name"]),
     ("Site", "sites", "site_id", "name", ["name"]),
     ("Person", "persons", "person_id", "name", ["name", "reignStart", "reignEnd"]),
     ("Event", "events", "event_id", "name", ["name"]),
 ]
-HERITAGE_PROPS = ["no", "name", "displayName", "aliases", "eraRaw", "eraBasis", "madeYear", "lat", "lon", "body"]
+HERITAGE_PROPS = ["no", "name", "displayName", "aliases", "g", "b", "m", "s", "eraRaw", "eraBasis", "madeYear", "lat", "lon", "body"]   # g·b·m·s = 유형 1~4단(빈칸은 null)
 INT_PROPS = ("reignStart", "reignEnd", "madeYear", "year")
 FLOAT_PROPS = ("lat", "lon")
 
@@ -41,13 +40,12 @@ INDEXES = [("Heritage", "no"), ("Heritage", "name")]
 # 시작이 Heritage면 열 값이 곧 id다. 그 밖의 라벨은 NODES의 '표끼리 잇는 열' 값을 그래프의 키(name·path)로 바꿔 쓴다.
 RELS = [
     ("HAS_DESIGNATION", "heritages", "Heritage", "heritage_id", "Designation", "kind_name", [], [], None),
-    ("OF_TYPE", "heritages", "Heritage", "heritage_id", "HeritageType", "type_id", [], [], None),
     ("FROM_ERA", "heritages", "Heritage", "heritage_id", "Era", "era_id", [], [], None),
     ("MANAGED_BY", "heritages", "Heritage", "heritage_id", "Organization", "org_id", [], [], None),
     ("OWNED_BY", "heritage_owner", "Heritage", "heritage_id", "Organization", "org_id", [], [], None),
     # 장소 — 한 (유산, 장소)에는 하나만
     ("REPRESENTS_SITE", "heritage_represents_site", "Heritage", "heritage_id", "Site", "site_id", [], [], None),
-    ("PART_OF_SITE", "heritage_site", "Heritage", "heritage_id", "Site", "site_id", [], [], None),
+    ("PART_OF_SITE", "heritage_site", "Heritage", "heritage_id", "Site", "site_id", ["basis"], [], None),
     ("EXCAVATED_FROM", "heritage_excavated", "Heritage", "heritage_id", "Site", "site_id", ["findspotRaw", "part", "evidence"], [], None),
     ("FOUND_IN", "heritage_found_in", "Heritage", "heritage_id", "Heritage", "target_id", ["evidence"], [], None),
     # 인물

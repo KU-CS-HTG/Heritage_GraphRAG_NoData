@@ -31,24 +31,23 @@ def haversine_m(lat1, lon1, lat2, lon2) -> float:
 
 
 # TTL 기준 CSV의 열 이름(name · lat · lon · body · eraRaw · eraBasis)을 이 파일의 계산식이 쓰는 이름으로 바꿔 읽는다
-_RENAME = {"kinds": {"name": "kind_name"}, "types": {"name": "type_name"}, "organizations": {"name": "org_name"}, "eras": {"name": "era_name"},
+_RENAME = {"kinds": {"name": "kind_name"}, "organizations": {"name": "org_name"}, "eras": {"name": "era_name"},
            "sites": {"name": "site_name"}, "persons": {"name": "person_name"}, "events": {"name": "event_name"},
-           "heritages": {"lat": "latitude", "lon": "longitude", "eraRaw": "era_raw", "eraBasis": "era_basis", "body": "overview"}}
+           "heritages": {"g": "gcode_name", "b": "bcode_name", "m": "mcode_name", "s": "scode_name", "lat": "latitude", "lon": "longitude", "eraRaw": "era_raw", "eraBasis": "era_basis", "body": "overview"}}
 
 
 def rd(folder: Path, name: str) -> pd.DataFrame:
     df = pd.read_csv(folder / f"{name}.csv", encoding="utf-8-sig", dtype={"heritage_id": str, "no": str})
     df = df.rename(columns=_RENAME.get(name, {}))
-    if name == "types":                                   # path(1~4단)에서 원본 분류 단을 되살린다: 1단 gcode · 2단 bcode · 3단 mcode
-        seg = df["path"].str.split(">", expand=True).reindex(columns=range(4))
-        df["gcode_name"], df["bcode_name"], df["mcode_name"] = seg[0], seg[1], seg[2]
+    if name == "heritages":                               # 유형은 노드가 아니라 속성 g·b·m·s — 가장 깊은 단의 이름을 type_name으로 둔다(참고용 출력)
+        df["type_name"] = df.scode_name.fillna(df.mcode_name).fillna(df.bcode_name).fillna(df.gcode_name)
     return df
 
 
-def cq_baseline(f: Path, H: pd.DataFrame, T: pd.DataFrame, O: pd.DataFrame, E: pd.DataFrame, P: pd.DataFrame) -> dict:
+def cq_baseline(f: Path, H: pd.DataFrame, O: pd.DataFrame, E: pd.DataFrame, P: pd.DataFrame) -> dict:
     """우리 역량 질문 Q01~Q05(heritage_graphrag_config.OUR_CQ)의 기준값 — heritage_verify.py가 이 값과 대조한다."""
     cq: dict = {}
-    hh = (H if "gcode_name" in H.columns else H.merge(T[["type_id", "gcode_name"]], on="type_id", how="left")).set_index("heritage_id")
+    hh = H.set_index("heritage_id")
     hh["org"] = hh.org_id.map(O.set_index("org_id").org_name)
     hh["era"] = hh.era_id.map(E.set_index("era_id").era_name)
     pname = P.set_index("person_id").person_name
@@ -122,17 +121,16 @@ def cq_baseline(f: Path, H: pd.DataFrame, T: pd.DataFrame, O: pd.DataFrame, E: p
 
 def main(folder: str, raw_path: str | None = None) -> None:
     f = Path(folder)
-    H, T, O, E = rd(f, "heritages"), rd(f, "types"), rd(f, "organizations"), rd(f, "eras")
+    H, O, E = rd(f, "heritages"), rd(f, "organizations"), rd(f, "eras")
     P, HO = rd(f, "persons"), rd(f, "heritage_owner")
     out: dict = {}
-    H = H.merge(T[["type_id", "type_name", "gcode_name", "bcode_name", "mcode_name"]], on="type_id", how="left")
     brief = lambda d: d[["no", "name"]].astype({"no": str}).values.tolist()
 
     # ── C01 불교 관련 유산 건수와 종목별 개수
     is_b = H.type_name.fillna("").str.contains(BUDDHIST_RX) & ~H.type_name.fillna("").str.contains(EXCLUDE_RX)
     b = H[is_b]
     # 원본 분류 기준(권장): 종교신앙>불교(사찰 건축) + 불교조각(불상) + 불교회화(불화) + 불교공예
-    taxo = H.bcode_name.isin(["불교조각", "불교회화", "불교공예"]) | ((H.bcode_name == "종교신앙") & (H.mcode_name == "불교"))
+    taxo = H.bcode_name.isin(["불교조각", "불교회화", "불교공예"]) | (H.mcode_name == "불교")          # 지침: h.m='불교' OR h.b IN [...]
     tb = H[taxo]
     print("── C01 불교 관련 유산 — 원본 분류 기준(2단·3단)")
     print(f"  → {len(tb)}건 · 종목별 {tb.kind_name.value_counts().to_dict()}")
@@ -243,21 +241,21 @@ def main(folder: str, raw_path: str | None = None) -> None:
     # ── C05 시대를 알 수 있는 것 중 가장 많은 시대와 그 시대의 유형
     en = E.set_index("era_id").era_name
     print("\n── C05 시대를 알 수 있는 유산 중 최다 시대")
-    for label, d in (("연대 추정 포함(현재 그래프)", H), ("원문 시대만(연대 추정 롤백)", H[H.era_basis == "원문"])):
+    for label, d in (("연도 환산 포함(현재 그래프)", H), ("원문 시대만(연도 환산 롤백)", H[H.era_basis == "원문"])):
         d = d.dropna(subset=["era_id"])
         cnt = d.era_id.map(en).value_counts()
         top = cnt.index[0]
-        t = d[d.era_id.map(en) == top].type_name.value_counts()
-        print(f"  [{label}] 시대 있는 유산 {len(d)}건 · 시대별 {cnt.to_dict()}")
-        print(f"    최다: {top} {cnt.iloc[0]}건 · 유형별 {t.to_dict()} · 최다 유형: {t.index[0]}({t.iloc[0]}건)")
         g = d[d.era_id.map(en) == top].gcode_name.value_counts()
-        print(f"    [확인] {top}의 유형 1단(gcode_name)별: {g.to_dict()}")
+        t = g                                                     # C05의 '유형' = 1단 g (지침: RETURN h.g, count(*))
+        print(f"  [{label}] 시대 있는 유산 {len(d)}건 · 시대별 {cnt.to_dict()}")
+        print(f"    최다: {top} {cnt.iloc[0]}건 · 유형(g)별 {g.to_dict()}")
+        print(f"    [참고] 4단(s)별 탑 {int((d[d.era_id.map(en) == top].scode_name == '탑').sum())}건")
         bc = d[d.era_id.map(en) == top].bcode_name.value_counts()
         print(f"    [확인] {top}의 분류 2단(bcode_name)별: {bc.to_dict()}")
         out.setdefault("C05", {})[label] = {"era_counts": cnt.to_dict(), "top_era": top, "types": t.to_dict(), "gcode": g.to_dict()}
     print(f"  (시대 관계가 없는 유산 {int(H.era_id.isna().sum())}건은 센 대상이 아님)")
 
-    out["CQ"] = cq_baseline(f, H, T, O, E, P)
+    out["CQ"] = cq_baseline(f, H, O, E, P)
 
     (f / "baseline_common.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     print(f"\n저장 → {f / 'baseline_common.json'}")
